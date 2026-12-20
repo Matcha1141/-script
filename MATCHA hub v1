@@ -1,521 +1,773 @@
+-- MATCHA HUB (起動アニメーション → 本体UI)
+-- StarterGui か StarterPlayerScripts に LocalScript として配置
+-- Fling Things and People 用 (Delta Executor 想定)
+
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+local MarketplaceService = game:GetService("MarketplaceService")
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+local CoreGui = game:GetService("CoreGui")
+local PhysicsService = game:GetService("PhysicsService")
+local StarterGui = game:GetService("StarterGui")
 
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local player = Players.LocalPlayer
+local UI_NAME = "MATCHA HUB"
+local UI_VER = "v1.3"
 
----------------------------------------------------------
--- カラー定義
----------------------------------------------------------
-local BG_COLOR = Color3.fromRGB(15, 15, 15)
-local PANEL_COLOR = Color3.fromRGB(22, 22, 22)
-local BORDER_COLOR = Color3.fromRGB(212, 148, 54)
-local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
-local BG_TRANSPARENCY = 0.5
+----------------------------------------------------------------
+-- 起動アニメーション設定
+----------------------------------------------------------------
+local CONFIG = {
+	Title = "MATCHA hub",
+	IconAssetId = "",
+	BgDark = Color3.fromRGB(14, 15, 21),
+	ExpandDuration = 1.1,
+	Sounds = { PopId = "", ExpandId = "", CloseId = "", BgmId = "" },
+	BgmVolume = 0.22,
+}
+local INTRO_GUI_NAME = "MatchaHub_FaceCapsule"
 
----------------------------------------------------------
--- スクリーンUI
----------------------------------------------------------
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "CustomHubGui"
-screenGui.ResetOnSpawn = false
-screenGui.Parent = PlayerGui
+----------------------------------------------------------------
+-- 色
+----------------------------------------------------------------
+local BLACK = Color3.fromRGB(0, 0, 0)
+local PANEL = Color3.fromRGB(8, 8, 8)
+local LINE = Color3.fromRGB(55, 55, 55)
+local WHITE = Color3.fromRGB(255, 255, 255)
+local GRAY = Color3.fromRGB(150, 150, 150)
+local DIM = Color3.fromRGB(80, 80, 80)
+local ON_COLOR = Color3.fromRGB(40, 140, 255)
+local BG_TRANSPARENCY = 0.15
 
-local function makeDraggable(frame)
-	local dragging, dragStart, startPos
-	frame.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = frame.Position
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
-		end
-	end)
-	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local delta = input.Position - dragStart
-			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-		end
-	end)
+----------------------------------------------------------------
+-- ヘルパー
+----------------------------------------------------------------
+local function make(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	if parent then o.Parent = parent end
+	return o
+end
+local function round(o, r) make("UICorner", {CornerRadius = UDim.new(0, r or 8)}, o) end
+local function stroke(o, c, t, tr)
+	return make("UIStroke", {Color = c or LINE, Thickness = t or 1, Transparency = tr or 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+end
+local function label(parent, text, size, color, font, pos, sz, align)
+	return make("TextLabel", {
+		BackgroundTransparency = 1, Text = text, TextSize = size or 14,
+		TextColor3 = color or WHITE, Font = font or Enum.Font.Code,
+		TextXAlignment = align or Enum.TextXAlignment.Left,
+		Position = pos or UDim2.new(), Size = sz or UDim2.new(1, 0, 0, size or 14),
+	}, parent)
 end
 
----------------------------------------------------------
--- メイン枠
----------------------------------------------------------
-local mainFrame = Instance.new("Frame")
-mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 520, 0, 320)
-mainFrame.Position = UDim2.new(0.5, -260, 0.5, -160)
-mainFrame.BackgroundColor3 = BG_COLOR
-mainFrame.BackgroundTransparency = BG_TRANSPARENCY
-mainFrame.BorderSizePixel = 0
-mainFrame.Active = true
-mainFrame.Parent = screenGui
+----------------------------------------------------------------
+-- 起動アニメーション
+----------------------------------------------------------------
+local function playIntro()
+	local pg0 = player:FindFirstChild("PlayerGui")
+	pcall(function()
+		local old = CoreGui:FindFirstChild(INTRO_GUI_NAME); if old then old:Destroy() end
+	end)
+	if pg0 then
+		local old = pg0:FindFirstChild(INTRO_GUI_NAME); if old then old:Destroy() end
+	end
 
-local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = BORDER_COLOR
-mainStroke.Thickness = 1.5
-mainStroke.Parent = mainFrame
+	local function makeSound(id, volume, looped)
+		if id == "" then return nil end
+		local s = Instance.new("Sound"); s.SoundId = id; s.Volume = volume; s.Looped = looped
+		s.Parent = SoundService; return s
+	end
+	local sfxPop    = makeSound(CONFIG.Sounds.PopId, 0.65, false)
+	local sfxExpand = makeSound(CONFIG.Sounds.ExpandId, 0.75, false)
+	local sfxClose  = makeSound(CONFIG.Sounds.CloseId, 0.55, false)
+	local bgm       = makeSound(CONFIG.Sounds.BgmId, 0.001, true)
 
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 8)
-mainCorner.Parent = mainFrame
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = INTRO_GUI_NAME; screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true; screenGui.DisplayOrder = 9999
 
-makeDraggable(mainFrame)
+	local ok = pcall(function()
+		if gethui then screenGui.Parent = gethui() else screenGui.Parent = CoreGui end
+	end)
+	if not ok then screenGui.Parent = pg0 or player:WaitForChild("PlayerGui") end
 
----------------------------------------------------------
--- 色の動的更新
----------------------------------------------------------
+	local SQUARE_SIZE, EXPAND_W, EXPAND_H = 74, 300, 66
+
+	local capsule = Instance.new("Frame")
+	capsule.AnchorPoint = Vector2.new(0.5, 0.5)
+	capsule.Position = UDim2.fromScale(0.5, 0.5)
+	capsule.Size = UDim2.fromOffset(SQUARE_SIZE, SQUARE_SIZE)
+	capsule.BackgroundColor3 = CONFIG.BgDark
+	capsule.BackgroundTransparency = 0.06
+	capsule.BorderSizePixel = 0; capsule.ClipsDescendants = true
+	capsule.ZIndex = 20; capsule.Parent = screenGui
+
+	local capsuleCorner = Instance.new("UICorner")
+	capsuleCorner.CornerRadius = UDim.new(0, 18); capsuleCorner.Parent = capsule
+
+	local rainbowStroke = Instance.new("UIStroke")
+	rainbowStroke.Thickness = 2.5; rainbowStroke.Transparency = 0
+	rainbowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rainbowStroke.Parent = capsule
+
+	local rainbowGrad = Instance.new("UIGradient")
+	rainbowGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 65, 108)),
+		ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 195, 50)),
+		ColorSequenceKeypoint.new(0.40, Color3.fromRGB(70, 255, 165)),
+		ColorSequenceKeypoint.new(0.60, Color3.fromRGB(0, 210, 255)),
+		ColorSequenceKeypoint.new(0.80, Color3.fromRGB(165, 90, 255)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 65, 108)),
+	})
+	rainbowGrad.Parent = rainbowStroke
+
+	local iconHolder = Instance.new("Frame")
+	iconHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	iconHolder.Position = UDim2.fromOffset(SQUARE_SIZE / 2, SQUARE_SIZE / 2)
+	iconHolder.Size = UDim2.fromOffset(44, 44)
+	iconHolder.BackgroundTransparency = 1; iconHolder.ZIndex = 30
+	iconHolder.Parent = capsule
+
+	local iconScale = Instance.new("UIScale")
+	iconScale.Scale = 0.2; iconScale.Parent = iconHolder
+
+	local iconParts = {}
+
+	if CONFIG.IconAssetId ~= "" then
+		local img = Instance.new("ImageLabel")
+		img.Size = UDim2.fromScale(1, 1); img.BackgroundTransparency = 1
+		img.Image = CONFIG.IconAssetId; img.ScaleType = Enum.ScaleType.Fit
+		img.ZIndex = 30; img.Parent = iconHolder
+		local imgCorner = Instance.new("UICorner")
+		imgCorner.CornerRadius = UDim.new(1, 0); imgCorner.Parent = img
+		table.insert(iconParts, img)
+	else
+		local face = Instance.new("Frame")
+		face.Size = UDim2.fromScale(1, 1); face.BackgroundColor3 = Color3.fromRGB(108, 134, 44)
+		face.BorderSizePixel = 0; face.ZIndex = 30; face.Parent = iconHolder
+		local faceCorner = Instance.new("UICorner")
+		faceCorner.CornerRadius = UDim.new(1, 0); faceCorner.Parent = face
+		local faceStroke = Instance.new("UIStroke")
+		faceStroke.Thickness = 1.5; faceStroke.Color = Color3.fromRGB(18, 20, 14)
+		faceStroke.Parent = face
+		table.insert(iconParts, face)
+
+		local function makeEye(xScale, hScale)
+			local eye = Instance.new("Frame")
+			eye.AnchorPoint = Vector2.new(0.5, 0.5); eye.Position = UDim2.fromScale(xScale, 0.43)
+			eye.Size = UDim2.new(0.08, 0, hScale, 0); eye.BackgroundColor3 = Color3.fromRGB(16, 18, 14)
+			eye.BorderSizePixel = 0; eye.ZIndex = 31; eye.Parent = face
+			local ec = Instance.new("UICorner")
+			ec.CornerRadius = UDim.new(1, 0); ec.Parent = eye
+			table.insert(iconParts, eye)
+		end
+		makeEye(0.32, 0.28); makeEye(0.68, 0.34)
+
+		local mouth = Instance.new("Frame")
+		mouth.AnchorPoint = Vector2.new(0.5, 0.5); mouth.Position = UDim2.fromScale(0.5, 0.72)
+		mouth.Size = UDim2.fromOffset(10, 5); mouth.BackgroundTransparency = 1
+		mouth.ZIndex = 31; mouth.Parent = face
+
+		local mouthLine = Instance.new("Frame")
+		mouthLine.AnchorPoint = Vector2.new(0.5, 0.5); mouthLine.Position = UDim2.fromScale(0.5, 0.5)
+		mouthLine.Size = UDim2.new(1, 0, 0, 2.5); mouthLine.BackgroundColor3 = Color3.fromRGB(16, 18, 14)
+		mouthLine.BorderSizePixel = 0; mouthLine.ZIndex = 31; mouthLine.Parent = mouth
+		local mc = Instance.new("UICorner")
+		mc.CornerRadius = UDim.new(1, 0); mc.Parent = mouthLine
+		table.insert(iconParts, mouthLine)
+	end
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Position = UDim2.fromOffset(74, 0); titleLbl.Size = UDim2.new(1, -86, 1, 0)
+	titleLbl.BackgroundTransparency = 1; titleLbl.Font = Enum.Font.GothamMedium
+	titleLbl.Text = CONFIG.Title; titleLbl.TextSize = 21
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left; titleLbl.TextYAlignment = Enum.TextYAlignment.Center
+	titleLbl.TextColor3 = Color3.fromRGB(244, 247, 255); titleLbl.TextTransparency = 1
+	titleLbl.ZIndex = 28; titleLbl.Parent = capsule
+
+	local rotConn = RunService.RenderStepped:Connect(function(dt)
+		rainbowGrad.Rotation = (rainbowGrad.Rotation + dt * 180) % 360
+	end)
+
+	if bgm then
+		bgm:Play()
+		TweenService:Create(bgm, TweenInfo.new(0.8), { Volume = CONFIG.BgmVolume }):Play()
+	end
+	if sfxPop then sfxPop:Play() end
+	TweenService:Create(iconScale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+
+	local EXPAND_AT = 2.0
+	task.delay(EXPAND_AT, function()
+		if sfxExpand then sfxExpand:Play() end
+		TweenService:Create(capsule, TweenInfo.new(CONFIG.ExpandDuration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+			Size = UDim2.fromOffset(EXPAND_W, EXPAND_H),
+		}):Play()
+		TweenService:Create(iconHolder, TweenInfo.new(CONFIG.ExpandDuration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+			Position = UDim2.fromOffset(38, EXPAND_H / 2),
+		}):Play()
+		task.delay(CONFIG.ExpandDuration * 0.55, function()
+			TweenService:Create(titleLbl, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
+		end)
+	end)
+
+	local CLOSE_AT = EXPAND_AT + CONFIG.ExpandDuration + 1.0
+	local done = false
+	task.delay(CLOSE_AT, function()
+		if sfxClose then sfxClose:Play() end
+		local textFade = TweenService:Create(titleLbl, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1 })
+		textFade:Play()
+		textFade.Completed:Connect(function()
+			local fadeInfo = TweenInfo.new(0.85, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			TweenService:Create(rainbowStroke, fadeInfo, { Transparency = 1 }):Play()
+			TweenService:Create(capsule, fadeInfo, { BackgroundTransparency = 1 }):Play()
+			for _, obj in ipairs(iconParts) do
+				if obj:IsA("ImageLabel") then
+					TweenService:Create(obj, fadeInfo, { ImageTransparency = 1 }):Play()
+				elseif obj:IsA("Frame") then
+					TweenService:Create(obj, fadeInfo, { BackgroundTransparency = 1 }):Play()
+				end
+			end
+			if bgm then TweenService:Create(bgm, TweenInfo.new(0.85), { Volume = 0 }):Play() end
+			task.delay(0.92, function()
+				if rotConn then rotConn:Disconnect() end
+				if bgm then bgm:Destroy() end
+				screenGui:Destroy()
+				done = true
+			end)
+		end)
+	end)
+
+	while not done do task.wait(0.05) end
+end
+
+playIntro()
+
+----------------------------------------------------------------
+-- 本体UI
+----------------------------------------------------------------
+local gui = make("ScreenGui", {
+	Name = "ExecutorStyleUI", ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true,
+}, player:WaitForChild("PlayerGui"))
+
+local main = make("Frame", {
+	Size = UDim2.new(0, 470, 0, 330),
+	Position = UDim2.new(0.5, -235, 0.5, -165),
+	BackgroundColor3 = BLACK, BorderSizePixel = 0, ClipsDescendants = true,
+}, gui)
+round(main, 12)
+local mainStroke = make("UIStroke", { Color = WHITE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, main)
+stroke(main, Color3.fromRGB(30, 30, 30), 1)
+make("UIScale", {Scale = math.min(1, workspace.CurrentCamera.ViewportSize.X / 500)}, main)
+
+----------------------------------------------------------------
+-- 色反映（旧コード互換）
+----------------------------------------------------------------
 local updateBorderColorFuncs = {}
 local updateTextColorFuncs = {}
-
 local function applyBorderColor(newColor)
-	BORDER_COLOR = newColor
 	mainStroke.Color = newColor
 	for _, fn in ipairs(updateBorderColorFuncs) do pcall(fn, newColor) end
 end
-
 local function applyTextColor(newColor)
 	for _, fn in ipairs(updateTextColorFuncs) do pcall(fn, newColor) end
 end
 
----------------------------------------------------------
--- 虹色
----------------------------------------------------------
-local isRainbow = true
-local rainbowConnection = nil
+----------------------------------------------------------------
+-- 左サイドバー
+----------------------------------------------------------------
+local sidebar = make("Frame", {
+	Size = UDim2.new(0, 38, 1, 0), BackgroundTransparency = 1,
+}, main)
+make("Frame", {Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, 0, 0, 0), BackgroundColor3 = LINE, BorderSizePixel = 0}, sidebar)
+label(sidebar, "✦", 18, WHITE, Enum.Font.GothamBold, UDim2.new(0, 0, 0, 5), UDim2.new(1, 0, 0, 24), Enum.TextXAlignment.Center)
 
-local function startRainbow()
-	if rainbowConnection then return end
-	rainbowConnection = RunService.Heartbeat:Connect(function()
-		if not isRainbow then return end
-		local hue = (tick() * 0.5) % 1
-		local c = Color3.fromHSV(hue, 1, 1)
-		applyBorderColor(c)
-		applyTextColor(c)
+local homeBtn = make("TextButton", {
+	Size = UDim2.new(0, 28, 0, 28),
+	Position = UDim2.new(0.5, -14, 0, 35),
+	BackgroundColor3 = WHITE, Text = "", AutoButtonColor = false,
+}, sidebar)
+round(homeBtn, 8)
+local homeBtnStroke = make("UIStroke", {Color = WHITE, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, homeBtn)
+local homeIcon = make("TextLabel", {
+	Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
+	Text = "⌂", TextSize = 20, Font = Enum.Font.GothamBold,
+	TextColor3 = BLACK, Rotation = 0,
+}, homeBtn)
+
+-- ホームの下のタブボタン
+local sidebarTabHolder = make("Frame", {
+	Size = UDim2.new(1, 0, 1, -72),
+	Position = UDim2.new(0, 0, 0, 70),
+	BackgroundTransparency = 1,
+}, sidebar)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Vertical,
+	SortOrder = Enum.SortOrder.LayoutOrder,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	Padding = UDim.new(0, 4),
+}, sidebarTabHolder)
+
+local content = make("Frame", {
+	Size = UDim2.new(1, -38, 1, 0), Position = UDim2.new(0, 38, 0, 0), BackgroundTransparency = 1,
+}, main)
+
+----------------------------------------------------------------
+-- ヘッダー
+----------------------------------------------------------------
+local header = make("Frame", {Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1}, content)
+make("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, 0), BackgroundColor3 = LINE, BorderSizePixel = 0}, header)
+label(header, "MATCHA HUB", 11, WHITE, Enum.Font.GothamBold, UDim2.new(0, 10, 0, 3), UDim2.new(0, 150, 0, 14))
+label(header, "Overview & Stats", 9, DIM, Enum.Font.Code, UDim2.new(0, 10, 0, 18), UDim2.new(0, 150, 0, 12))
+
+local dragHandle = make("TextButton", {
+	Size = UDim2.new(1, -180, 1, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+}, header)
+dragHandle.ZIndex = 1
+
+local search = make("Frame", {
+	Size = UDim2.new(0, 120, 0, 22), Position = UDim2.new(1, -170, 0, 7), BackgroundColor3 = PANEL,
+}, header)
+round(search, 11); stroke(search); search.ZIndex = 2
+label(search, "⌕", 12, WHITE, Enum.Font.GothamBold, UDim2.new(0, 8, 0, 0), UDim2.new(0, 14, 1, 0)).ZIndex = 2
+make("TextBox", {
+	BackgroundTransparency = 1, Size = UDim2.new(1, -30, 1, 0), Position = UDim2.new(0, 24, 0, 0),
+	PlaceholderText = "サーチ", Text = "", TextColor3 = WHITE, PlaceholderColor3 = GRAY,
+	TextSize = 9, Font = Enum.Font.Code, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, ZIndex = 2,
+}, search)
+
+local minBtn = make("TextButton", {
+	Size = UDim2.new(0, 16, 0, 16), Position = UDim2.new(1, -44, 0, 10), BackgroundTransparency = 1,
+	Text = "–", TextColor3 = GRAY, TextSize = 13, Font = Enum.Font.GothamBold, ZIndex = 3,
+}, header)
+local closeBtn = make("TextButton", {
+	Size = UDim2.new(0, 16, 0, 16), Position = UDim2.new(1, -24, 0, 10), BackgroundTransparency = 1,
+	Text = "✕", TextColor3 = GRAY, TextSize = 10, Font = Enum.Font.GothamBold, ZIndex = 3,
+}, header)
+
+local body = make("Frame", {
+	Size = UDim2.new(1, 0, 1, -36), Position = UDim2.new(0, 0, 0, 36), BackgroundTransparency = 1,
+}, content)
+
+----------------------------------------------------------------
+-- ミニモード
+----------------------------------------------------------------
+local mini = make("Frame", {
+	Size = UDim2.new(0, 160, 0, 30),
+	Position = UDim2.new(0.5, -80, 0.5, -15),
+	BackgroundColor3 = BLACK, BorderSizePixel = 0, Visible = false,
+}, gui)
+round(mini, 15)
+local miniStroke = make("UIStroke", {Color = WHITE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, mini)
+local miniPlus = make("TextButton", {
+	Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(0, 0, 0, 0), BackgroundTransparency = 1,
+	Text = "+", TextColor3 = WHITE, TextSize = 16, Font = Enum.Font.GothamBold, AutoButtonColor = false, ZIndex = 3,
+}, mini)
+make("TextButton", {
+	Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(0, 24, 0, 0), BackgroundTransparency = 1,
+	Text = "–", TextColor3 = WHITE, TextSize = 16, Font = Enum.Font.GothamBold, AutoButtonColor = false, ZIndex = 3,
+}, mini)
+local miniTitle = label(mini, "MATCHA HUB", 10, WHITE, Enum.Font.GothamBold, UDim2.new(0, 52, 0, 0), UDim2.new(1, -56, 1, 0), Enum.TextXAlignment.Center)
+miniTitle.ZIndex = 2
+local miniFps = make("TextLabel", {
+	Size = UDim2.new(0, 38, 1, 0), Position = UDim2.new(1, -40, 0, 0), BackgroundTransparency = 1,
+	Text = "60", TextColor3 = GRAY, TextSize = 9, Font = Enum.Font.Code,
+	TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 3,
+}, mini)
+
+----------------------------------------------------------------
+-- ドラッグ
+----------------------------------------------------------------
+local function makeDraggable(frame, handle)
+	local dragging, startPos, startMouse
+	handle.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = true; startMouse = i.Position; startPos = frame.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(i)
+		if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = i.Position - startMouse
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
 	end)
 end
+makeDraggable(main, dragHandle)
 
-local function stopRainbow()
-	if rainbowConnection then
-		rainbowConnection:Disconnect()
-		rainbowConnection = nil
-	end
+local miniHandle = make("TextButton", {
+	Size = UDim2.new(1, -100, 1, 0), Position = UDim2.new(0, 50, 0, 0),
+	BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+}, mini)
+miniHandle.ZIndex = 1
+makeDraggable(mini, miniHandle)
+
+----------------------------------------------------------------
+-- 畳む・開く
+----------------------------------------------------------------
+local isMini = false
+local closing = false
+
+local function collapseToMini()
+	if isMini then return end
+	isMini = true
+	mini.Position = main.Position
+	mini.Visible = true
+	main.Visible = false
+end
+local function expandFromMini()
+	if not isMini then return end
+	isMini = false
+	main.Size = UDim2.new(0, 470, 0, 330)
+	main.Position = mini.Position
+	main.Visible = true
+	mini.Visible = false
 end
 
-startRainbow()
+minBtn.MouseButton1Click:Connect(collapseToMini)
 
----------------------------------------------------------
--- Open ボタン
----------------------------------------------------------
-local openButton = Instance.new("TextButton")
-openButton.Name = "OpenButton"
-openButton.Size = UDim2.new(0, 36, 0, 36)
-openButton.Position = UDim2.new(0.1, 0, 0.1, 0)
-openButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-openButton.BackgroundTransparency = BG_TRANSPARENCY
-openButton.Text = "Open"
-openButton.TextColor3 = TEXT_COLOR
-openButton.TextSize = 11
-openButton.Font = Enum.Font.GothamBlack
-openButton.Visible = false
-openButton.Active = true
-openButton.Parent = screenGui
-table.insert(updateTextColorFuncs, function(c) openButton.TextColor3 = c end)
-
-local openStroke = Instance.new("UIStroke")
-openStroke.Color = BORDER_COLOR
-openStroke.Thickness = 1.5
-openStroke.Parent = openButton
-table.insert(updateBorderColorFuncs, function(c) openStroke.Color = c end)
-
-local openCorner = Instance.new("UICorner")
-openCorner.CornerRadius = UDim.new(1, 0)
-openCorner.Parent = openButton
-
-makeDraggable(openButton)
-
----------------------------------------------------------
--- ヘッダー
----------------------------------------------------------
-local headerFrame = Instance.new("Frame")
-headerFrame.Name = "HeaderFrame"
-headerFrame.Size = UDim2.new(1, 0, 0, 35)
-headerFrame.BackgroundTransparency = 1
-headerFrame.Parent = mainFrame
-
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(0, 200, 1, 0)
-titleLabel.Position = UDim2.new(0, 15, 0, 0)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "まっちゃhub"
-titleLabel.TextColor3 = TEXT_COLOR
-titleLabel.TextSize = 20
-titleLabel.Font = Enum.Font.GothamBlack
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.Parent = headerFrame
-table.insert(updateTextColorFuncs, function(c) titleLabel.TextColor3 = c end)
-
----------------------------------------------------------
--- プロフィール
----------------------------------------------------------
-local profileFrame = Instance.new("Frame")
-profileFrame.Name = "ProfileFrame"
-profileFrame.Size = UDim2.new(0, 140, 0, 30)
-profileFrame.Position = UDim2.new(1, -190, 0, 2.5)
-profileFrame.BackgroundTransparency = 1
-profileFrame.Parent = headerFrame
-
-local avatarImage = Instance.new("ImageLabel")
-avatarImage.Name = "AvatarImage"
-avatarImage.Size = UDim2.new(0, 26, 0, 26)
-avatarImage.Position = UDim2.new(0, 0, 0.5, -13)
-avatarImage.BackgroundColor3 = PANEL_COLOR
-avatarImage.BackgroundTransparency = BG_TRANSPARENCY
-avatarImage.Parent = profileFrame
-
-local avatarCorner = Instance.new("UICorner")
-avatarCorner.CornerRadius = UDim.new(1, 0)
-avatarCorner.Parent = avatarImage
-
-local avatarStroke = Instance.new("UIStroke")
-avatarStroke.Color = BORDER_COLOR
-avatarStroke.Thickness = 1
-avatarStroke.Parent = avatarImage
-table.insert(updateBorderColorFuncs, function(c) avatarStroke.Color = c end)
-
-task.spawn(function()
-	local content, isReady = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
-	if isReady then avatarImage.Image = content end
+closeBtn.MouseButton1Click:Connect(function()
+	if closing then return end
+	closing = true
+	TweenService:Create(main, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Size = UDim2.new(0, 40, 0, 40),
+		Position = UDim2.new(main.Position.X.Scale, main.Position.X.Offset + 215, main.Position.Y.Scale, main.Position.Y.Offset + 145),
+	}):Play()
+	task.wait(0.25)
+	main.Visible = false
+	main.Size = UDim2.new(0, 470, 0, 330)
+	mini.Position = UDim2.new(0.5, -80, 0.5, -15)
+	mini.Visible = true
+	isMini = true
+	closing = false
 end)
 
-local usernameLabel = Instance.new("TextLabel")
-usernameLabel.Name = "UsernameLabel"
-usernameLabel.Size = UDim2.new(1, -32, 1, 0)
-usernameLabel.Position = UDim2.new(0, 32, 0, 0)
-usernameLabel.BackgroundTransparency = 1
-usernameLabel.Text = LocalPlayer.DisplayName
-usernameLabel.TextColor3 = TEXT_COLOR
-usernameLabel.TextSize = 13
-usernameLabel.Font = Enum.Font.GothamBlack
-usernameLabel.TextXAlignment = Enum.TextXAlignment.Left
-usernameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-usernameLabel.Parent = profileFrame
-table.insert(updateTextColorFuncs, function(c) usernameLabel.TextColor3 = c end)
+miniPlus.MouseButton1Click:Connect(expandFromMini)
 
----------------------------------------------------------
--- × / ー
----------------------------------------------------------
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 30, 0, 25)
-closeBtn.Position = UDim2.new(1, -35, 0, 5)
-closeBtn.BackgroundColor3 = BG_COLOR
-closeBtn.BackgroundTransparency = BG_TRANSPARENCY
-closeBtn.Text = "×"
-closeBtn.TextColor3 = TEXT_COLOR
-closeBtn.TextSize = 16
-closeBtn.Font = Enum.Font.GothamBlack
-closeBtn.Parent = headerFrame
-table.insert(updateTextColorFuncs, function(c) closeBtn.TextColor3 = c end)
+----------------------------------------------------------------
+-- カード部品
+----------------------------------------------------------------
+local function card(parent, title, icon, y, h)
+	local f = make("Frame", { Size = UDim2.new(1, 0, 0, h), Position = UDim2.new(0, 0, 0, y), BackgroundColor3 = PANEL }, parent)
+	round(f, 8); stroke(f)
+	label(f, icon, 11, WHITE, Enum.Font.GothamBold, UDim2.new(0, 8, 0, 6), UDim2.new(0, 14, 0, 14))
+	label(f, title, 10, WHITE, Enum.Font.Code, UDim2.new(0, 24, 0, 6), UDim2.new(0.8, 0, 0, 14))
+	make("Frame", {Size = UDim2.new(1, -10, 0, 1), Position = UDim2.new(0, 5, 0, 22), BackgroundColor3 = LINE, BorderSizePixel = 0}, f)
+	return f
+end
 
-local closeStroke = Instance.new("UIStroke")
-closeStroke.Color = BORDER_COLOR
-closeStroke.Thickness = 1
-closeStroke.Parent = closeBtn
-table.insert(updateBorderColorFuncs, function(c) closeStroke.Color = c end)
+local toggleCount = 0
+local toggleLabel
 
-local closeCorner = Instance.new("UICorner")
-closeCorner.CornerRadius = UDim.new(0, 4)
-closeCorner.Parent = closeBtn
-
-local collapseBtn = Instance.new("TextButton")
-collapseBtn.Size = UDim2.new(0, 30, 0, 25)
-collapseBtn.Position = UDim2.new(1, -70, 0, 5)
-collapseBtn.BackgroundColor3 = BG_COLOR
-collapseBtn.BackgroundTransparency = BG_TRANSPARENCY
-collapseBtn.Text = "ー"
-collapseBtn.TextColor3 = TEXT_COLOR
-collapseBtn.TextSize = 16
-collapseBtn.Font = Enum.Font.GothamBlack
-collapseBtn.Parent = headerFrame
-table.insert(updateTextColorFuncs, function(c) collapseBtn.TextColor3 = c end)
-
-local collapseStroke = Instance.new("UIStroke")
-collapseStroke.Color = BORDER_COLOR
-collapseStroke.Thickness = 1
-collapseStroke.Parent = collapseBtn
-table.insert(updateBorderColorFuncs, function(c) collapseStroke.Color = c end)
-
-local collapseCorner = Instance.new("UICorner")
-collapseCorner.CornerRadius = UDim.new(0, 4)
-collapseCorner.Parent = collapseBtn
-
----------------------------------------------------------
--- タブバー
----------------------------------------------------------
-local SIDEBAR_WIDTH = 110
-
-local tabBar = Instance.new("Frame")
-tabBar.Name = "TabBar"
-tabBar.Size = UDim2.new(0, SIDEBAR_WIDTH, 1, -45)
-tabBar.Position = UDim2.new(0, 10, 0, 40)
-tabBar.BackgroundTransparency = 1
-tabBar.Parent = mainFrame
-
-local tabBarLayout = Instance.new("UIListLayout")
-tabBarLayout.FillDirection = Enum.FillDirection.Vertical
-tabBarLayout.SortOrder = Enum.SortOrder.LayoutOrder
-tabBarLayout.Padding = UDim.new(0, 6)
-tabBarLayout.Parent = tabBar
-
----------------------------------------------------------
--- コンテンツ
----------------------------------------------------------
-local contentFrame = Instance.new("Frame")
-contentFrame.Name = "ContentFrame"
-contentFrame.Size = UDim2.new(1, -(SIDEBAR_WIDTH + 30), 1, -45)
-contentFrame.Position = UDim2.new(0, SIDEBAR_WIDTH + 20, 0, 40)
-contentFrame.BackgroundColor3 = PANEL_COLOR
-contentFrame.BackgroundTransparency = BG_TRANSPARENCY
-contentFrame.BorderSizePixel = 0
-contentFrame.Parent = mainFrame
-
-local contentStroke = Instance.new("UIStroke")
-contentStroke.Color = BORDER_COLOR
-contentStroke.Thickness = 1
-contentStroke.Transparency = 0.5
-contentStroke.Parent = contentFrame
-table.insert(updateBorderColorFuncs, function(c) contentStroke.Color = c end)
-
-local contentCorner = Instance.new("UICorner")
-contentCorner.CornerRadius = UDim.new(0, 6)
-contentCorner.Parent = contentFrame
-
----------------------------------------------------------
--- タブ生成
----------------------------------------------------------
-local tabs = {}
-local activeTab = nil
-
-local function createTab(name, layoutOrder)
-	local tabBtn = Instance.new("TextButton")
-	tabBtn.Name = name .. "Tab"
-	tabBtn.Size = UDim2.new(1, 0, 0, 32)
-	tabBtn.BackgroundColor3 = PANEL_COLOR
-	tabBtn.BackgroundTransparency = BG_TRANSPARENCY
-	tabBtn.Text = name
-	tabBtn.TextColor3 = TEXT_COLOR
-	tabBtn.TextSize = 13
-	tabBtn.Font = Enum.Font.GothamBlack
-	tabBtn.TextXAlignment = Enum.TextXAlignment.Left
-	tabBtn.LayoutOrder = layoutOrder or (#tabs + 1)
-	tabBtn.Parent = tabBar
-	table.insert(updateTextColorFuncs, function(c) tabBtn.TextColor3 = c end)
-
-	local tabStroke = Instance.new("UIStroke")
-	tabStroke.Color = BORDER_COLOR
-	tabStroke.Thickness = 1
-	tabStroke.Transparency = 0.5
-	tabStroke.Parent = tabBtn
-	table.insert(updateBorderColorFuncs, function(c) tabStroke.Color = c end)
-
-	local tabCorner = Instance.new("UICorner")
-	tabCorner.CornerRadius = UDim.new(0, 4)
-	tabCorner.Parent = tabBtn
-
-	local pad = Instance.new("UIPadding")
-	pad.PaddingLeft = UDim.new(0, 10)
-	pad.Parent = tabBtn
-
-	local page = Instance.new("ScrollingFrame")
-	page.Name = name .. "Page"
-	page.Size = UDim2.new(1, -12, 1, -12)
-	page.Position = UDim2.new(0, 6, 0, 6)
-	page.BackgroundTransparency = 1
-	page.BorderSizePixel = 0
-	page.ScrollBarThickness = 4
-	page.ScrollBarImageColor3 = BORDER_COLOR
-	page.CanvasSize = UDim2.new(0, 0, 0, 0)
-	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	page.Visible = false
-	page.Parent = contentFrame
-	table.insert(updateBorderColorFuncs, function(c) page.ScrollBarImageColor3 = c end)
-
-	local pageLayout = Instance.new("UIListLayout")
-	pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	pageLayout.Padding = UDim.new(0, 8)
-	pageLayout.Parent = page
-
-	local pagePad = Instance.new("UIPadding")
-	pagePad.PaddingTop = UDim.new(0, 6)
-	pagePad.PaddingBottom = UDim.new(0, 6)
-	pagePad.PaddingLeft = UDim.new(0, 8)
-	pagePad.PaddingRight = UDim.new(0, 8)
-	pagePad.Parent = page
-
-	local tab = { name = name, button = tabBtn, page = page, stroke = tabStroke }
-	table.insert(tabs, tab)
-
-	tabBtn.MouseButton1Click:Connect(function()
-		for _, t in ipairs(tabs) do
-			t.page.Visible = false
-			t.stroke.Transparency = 0.5
-			t.button.BackgroundTransparency = BG_TRANSPARENCY
-		end
-		page.Visible = true
-		tabStroke.Transparency = 0
-		tabBtn.BackgroundTransparency = 0
-		activeTab = tab
+local function toggle(parent, text, y, default)
+	label(parent, text, 9, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, y), UDim2.new(0.6, 0, 0, 15))
+	local sw = make("TextButton", {
+		Size = UDim2.new(0, 28, 0, 14), Position = UDim2.new(1, -38, 0, y + 1),
+		BackgroundColor3 = default and WHITE or Color3.fromRGB(30, 30, 30), Text = "", AutoButtonColor = false,
+	}, parent)
+	round(sw, 7)
+	local knob = make("Frame", {
+		Size = UDim2.new(0, 10, 0, 10),
+		Position = default and UDim2.new(1, -12, 0.5, -5) or UDim2.new(0, 2, 0.5, -5),
+		BackgroundColor3 = default and BLACK or GRAY,
+	}, sw)
+	round(knob, 5)
+	local on = default
+	if on then toggleCount += 1 end
+	sw.MouseButton1Click:Connect(function()
+		on = not on
+		toggleCount += on and 1 or -1
+		TweenService:Create(sw, TweenInfo.new(0.15), {BackgroundColor3 = on and WHITE or Color3.fromRGB(30, 30, 30)}):Play()
+		TweenService:Create(knob, TweenInfo.new(0.15), {
+			Position = on and UDim2.new(1, -12, 0.5, -5) or UDim2.new(0, 2, 0.5, -5),
+			BackgroundColor3 = on and BLACK or GRAY,
+		}):Play()
+		if toggleLabel then toggleLabel.Text = "Enabled toggles:  " .. toggleCount end
 	end)
-
-	return tab
 end
 
----------------------------------------------------------
--- 汎用コンポーネント
----------------------------------------------------------
-local function createNumberBox(parent, placeholderText, layoutOrder)
-	local box = Instance.new("TextBox")
-	box.Size = UDim2.new(1, 0, 0, 28)
-	box.BackgroundColor3 = BG_COLOR
-	box.BackgroundTransparency = BG_TRANSPARENCY
-	box.BorderSizePixel = 0
-	box.PlaceholderText = placeholderText or "Enter number..."
-	box.Text = ""
-	box.TextColor3 = TEXT_COLOR
-	box.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
-	box.TextSize = 13
-	box.Font = Enum.Font.GothamBold
-	box.ClearTextOnFocus = false
-	box.LayoutOrder = layoutOrder or 0
-	box.Parent = parent
-	table.insert(updateTextColorFuncs, function(c) box.TextColor3 = c end)
+----------------------------------------------------------------
+-- ホームページ
+----------------------------------------------------------------
+local home = make("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1}, body)
 
-	local s = Instance.new("UIStroke")
-	s.Color = BORDER_COLOR
-	s.Thickness = 1
-	s.Transparency = 0.5
-	s.Parent = box
-	table.insert(updateBorderColorFuncs, function(c) s.Color = c end)
+local leftCol = make("ScrollingFrame", {
+	Size = UDim2.new(0.5, -10, 1, -10), Position = UDim2.new(0, 6, 0, 5),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
+	CanvasSize = UDim2.new(0, 0, 0, 370), ScrollBarImageColor3 = LINE,
+}, home)
+local rightCol = make("ScrollingFrame", {
+	Size = UDim2.new(0.5, -10, 1, -10), Position = UDim2.new(0.5, 4, 0, 5),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2,
+	CanvasSize = UDim2.new(0, 0, 0, 330), ScrollBarImageColor3 = LINE,
+}, home)
 
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 4)
-	c.Parent = box
-
-	local p = Instance.new("UIPadding")
-	p.PaddingLeft = UDim.new(0, 8)
-	p.Parent = box
-
-	return box
+local welcome = card(leftCol, "Welcome Back", "⌂", 0, 188)
+local avatarImg = make("ImageLabel", {
+	Size = UDim2.new(0, 68, 0, 68), Position = UDim2.new(0.5, -34, 0, 28),
+	BackgroundTransparency = 1, Image = "",
+}, welcome)
+task.spawn(function()
+	local ok2, img = pcall(function()
+		return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.AvatarThumbnail, Enum.ThumbnailSize.Size420x420)
+	end)
+	if ok2 then avatarImg.Image = img end
+end)
+label(welcome, UI_NAME .. " " .. UI_VER, 14, WHITE, Enum.Font.GothamBold, UDim2.new(0, 8, 0, 94), UDim2.new(1, -16, 0, 17))
+local hour = tonumber(os.date("%H"))
+local greet = hour < 12 and "Good morning" or (hour < 18 and "Good afternoon" or "Good evening")
+label(welcome, greet .. ", " .. player.DisplayName .. " (@" .. player.Name .. ").", 8, GRAY, Enum.Font.Code, UDim2.new(0, 8, 0, 112), UDim2.new(1, -16, 0, 10))
+label(welcome, "Made by imosuke (@3pmj).", 8, DIM, Enum.Font.Code, UDim2.new(0, 8, 0, 123), UDim2.new(1, -16, 0, 10))
+label(welcome, "developer do1hi (@wdvi)", 8, DIM, Enum.Font.Code, UDim2.new(0, 8, 0, 134), UDim2.new(1, -16, 0, 10))
+label(welcome, "Thanks for using MATCHA HUB!", 8, DIM, Enum.Font.Code, UDim2.new(0, 8, 0, 145), UDim2.new(1, -16, 0, 10))
+label(welcome, "Quick Access", 8, DIM, Enum.Font.Code, UDim2.new(0, 0, 0, 160), UDim2.new(1, 0, 0, 10), Enum.TextXAlignment.Center)
+local qa = make("Frame", {Size = UDim2.new(1, -10, 0, 18), Position = UDim2.new(0, 5, 1, -21), BackgroundTransparency = 1}, welcome)
+make("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5)}, qa)
+for _, t in ipairs({"👁 Visuals", "⚙ 設定"}) do
+	local b = make("TextButton", {
+		Size = UDim2.new(0.5, -2, 1, 0), BackgroundColor3 = Color3.fromRGB(18, 18, 18),
+		Text = t, TextColor3 = WHITE, TextSize = 8, Font = Enum.Font.Code, AutoButtonColor = true,
+	}, qa)
+	round(b, 9); stroke(b)
 end
 
-local function createButton(parent, text, layoutOrder, onClick)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 28)
-	btn.BackgroundColor3 = BG_COLOR
-	btn.BackgroundTransparency = BG_TRANSPARENCY
-	btn.BorderSizePixel = 0
-	btn.Text = text
-	btn.TextColor3 = TEXT_COLOR
-	btn.TextSize = 13
-	btn.Font = Enum.Font.GothamBlack
-	btn.LayoutOrder = layoutOrder or 0
-	btn.Parent = parent
+local streamer = card(leftCol, "Streamer Mode", "▣", 194, 124)
+toggle(streamer, "Enabled", 28, false)
+label(streamer, "Affects", 8, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, 44), UDim2.new(1, -20, 0, 10))
+local aff = make("Frame", {Size = UDim2.new(1, -20, 0, 16), Position = UDim2.new(0, 10, 0, 55), BackgroundColor3 = Color3.fromRGB(14, 14, 14)}, streamer)
+round(aff, 4); stroke(aff)
+label(aff, "All, Only You, Your Fr...", 8, WHITE, Enum.Font.Code, UDim2.new(0, 6, 0, 0), UDim2.new(1, -12, 1, 0))
+label(streamer, "Nickname", 8, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, 74), UDim2.new(1, -20, 0, 10))
+local nick = make("TextBox", {
+	Size = UDim2.new(1, -20, 0, 15), Position = UDim2.new(0, 10, 0, 86), BackgroundColor3 = Color3.fromRGB(14, 14, 14),
+	Text = "", PlaceholderText = "discord wwdvi", PlaceholderColor3 = DIM, TextColor3 = WHITE,
+	TextSize = 8, Font = Enum.Font.Code, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false,
+}, streamer)
+round(nick, 4); stroke(nick)
+
+local overview = card(rightCol, "Overview", "▥", 0, 246)
+local overviewTabsRow = make("Frame", {Size = UDim2.new(1, -12, 0, 20), Position = UDim2.new(0, 6, 0, 28), BackgroundTransparency = 1}, overview)
+make("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder}, overviewTabsRow)
+do
+	local btnlist = {}
+	for i, n in ipairs({"Session", "License", "Usage"}) do
+		local b = make("TextButton", {
+			Size = UDim2.new(1 / 3, 0, 1, 0), BackgroundTransparency = 1, Text = n,
+			TextColor3 = GRAY, TextSize = 9, Font = Enum.Font.Code, LayoutOrder = i, AutoButtonColor = false,
+		}, overviewTabsRow)
+		local ul = make("Frame", {
+			Size = UDim2.new(1, -8, 0, 2), Position = UDim2.new(0, 4, 1, -2),
+			BackgroundColor3 = WHITE, BorderSizePixel = 0, Visible = false,
+		}, b)
+		btnlist[i] = {b = b, ul = ul}
+		b.MouseButton1Click:Connect(function()
+			for j, x in ipairs(btnlist) do
+				x.ul.Visible = (j == i)
+				x.b.TextColor3 = (j == i) and WHITE or GRAY
+			end
+		end)
+	end
+	btnlist[1].ul.Visible = true
+	btnlist[1].b.TextColor3 = WHITE
+end
+
+local mapImg = make("ImageLabel", {
+	Size = UDim2.new(1, -16, 0, 78), Position = UDim2.new(0, 8, 0, 50),
+	BackgroundColor3 = Color3.fromRGB(20, 20, 20), BorderSizePixel = 0,
+	Image = "rbxthumb://type=GameIcon&id=" .. game.GameId .. "&w=256&h=256",
+	ScaleType = Enum.ScaleType.Crop,
+}, overview)
+round(mapImg, 6); stroke(mapImg)
+label(mapImg, "NO MAP IMAGE", 8, DIM, Enum.Font.Code, UDim2.new(), UDim2.new(1, 0, 1, 0), Enum.TextXAlignment.Center)
+
+local mapName = label(overview, "Loading...", 11, WHITE, Enum.Font.GothamBold, UDim2.new(0, 10, 0, 130), UDim2.new(1, -20, 0, 15))
+mapName.TextTruncate = Enum.TextTruncate.AtEnd
+task.spawn(function()
+	local ok3, info = pcall(function() return MarketplaceService:GetProductInfo(game.PlaceId) end)
+	mapName.Text = (ok3 and info and info.Name) or game.Name
+end)
+
+label(overview, "Build:  " .. UI_VER, 8, GRAY, Enum.Font.Code, UDim2.new(0, 10, 0, 146), UDim2.new(1, -20, 0, 10))
+label(overview, "─── This Session ───", 8, DIM, Enum.Font.Code, UDim2.new(0, 10, 0, 158), UDim2.new(1, -20, 0, 10), Enum.TextXAlignment.Center)
+
+local lblTime = label(overview, "", 9, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, 172), UDim2.new(1, -20, 0, 11))
+local lblSession = label(overview, "", 9, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, 185), UDim2.new(1, -20, 0, 11))
+local lblServer = label(overview, "", 9, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, 198), UDim2.new(1, -20, 0, 11))
+toggleLabel = label(overview, "", 9, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, 211), UDim2.new(1, -20, 0, 11))
+label(overview, "Kicked players:  0", 9, WHITE, Enum.Font.Code, UDim2.new(0, 10, 0, 224), UDim2.new(1, -20, 0, 11))
+
+local server = card(rightCol, "Server", "☰", 250, 78)
+label(content, "Project MATCHA HUB " .. UI_VER .. "  |  FTAP", 8, DIM, Enum.Font.Code, UDim2.new(0, 0, 1, -14), UDim2.new(1, 0, 0, 12), Enum.TextXAlignment.Center)
+
+----------------------------------------------------------------
+-- 汎用コンポーネント（旧スクリプト互換）
+----------------------------------------------------------------
+local function newButton(parent, text, layoutOrder, onClick)
+	local btn = make("TextButton", {
+		Size = UDim2.new(1, 0, 0, 24),
+		BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, BorderSizePixel = 0,
+		Text = text, TextColor3 = WHITE, TextSize = 10, Font = Enum.Font.Code,
+		TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = layoutOrder or 0,
+		AutoButtonColor = false, ZIndex = 3,
+	}, parent)
+	round(btn, 5); stroke(btn, LINE, 1)
+	make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, btn)
 	table.insert(updateTextColorFuncs, function(c) btn.TextColor3 = c end)
-
-	local s = Instance.new("UIStroke")
-	s.Color = BORDER_COLOR
-	s.Thickness = 1
-	s.Transparency = 0.5
-	s.Parent = btn
-	table.insert(updateBorderColorFuncs, function(c) s.Color = c end)
-
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 4)
-	c.Parent = btn
-
 	if onClick then btn.MouseButton1Click:Connect(onClick) end
 	return btn
 end
 
-local function createLabel(parent, text, layoutOrder)
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, 0, 0, 20)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = text
-	lbl.TextColor3 = TEXT_COLOR
-	lbl.TextSize = 12
-	lbl.Font = Enum.Font.GothamBlack
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.LayoutOrder = layoutOrder or 0
-	lbl.Parent = parent
+local function newTextBox(parent, placeholder, layoutOrder)
+	local box = make("TextBox", {
+		Size = UDim2.new(1, 0, 0, 24),
+		BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, BorderSizePixel = 0,
+		PlaceholderText = placeholder or "", Text = "",
+		TextColor3 = WHITE, PlaceholderColor3 = GRAY, TextSize = 10, Font = Enum.Font.Code,
+		TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false,
+		LayoutOrder = layoutOrder or 0, ZIndex = 3,
+	}, parent)
+	round(box, 5); stroke(box, LINE, 1)
+	make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, box)
+	table.insert(updateTextColorFuncs, function(c) box.TextColor3 = c end)
+	return box
+end
+
+local function newLabel(parent, text, layoutOrder)
+	local lbl = label(parent, text, 10, WHITE, Enum.Font.Code, nil, UDim2.new(1, 0, 0, 16))
+	lbl.LayoutOrder = layoutOrder or 0; lbl.ZIndex = 3
 	table.insert(updateTextColorFuncs, function(c) lbl.TextColor3 = c end)
 	return lbl
 end
 
----------------------------------------------------------
--- Humanoid 取得
----------------------------------------------------------
+----------------------------------------------------------------
+-- タブ生成（ホームの下）
+----------------------------------------------------------------
+local tabs = {}
+local activeTab = nil
+
+local function createTab(name, layoutOrder, iconChar)
+	local btn = make("TextButton", {
+		Size = UDim2.new(0, 26, 0, 26),
+		BackgroundColor3 = PANEL, BackgroundTransparency = 0.15,
+		Text = iconChar or name:sub(1, 1),
+		TextColor3 = WHITE, TextSize = 12, Font = Enum.Font.GothamBold,
+		LayoutOrder = layoutOrder or (#tabs + 1),
+		AutoButtonColor = false,
+	}, sidebarTabHolder)
+	round(btn, 6); stroke(btn, LINE, 1, 0.5)
+
+	local page = make("Frame", {
+		Name = name .. "Page",
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Visible = false,
+	}, body)
+
+	local scroll = make("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 2, ScrollBarImageColor3 = LINE,
+		CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	}, page)
+	make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 5)}, scroll)
+	make("UIPadding", {PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4)}, scroll)
+
+	local tab = { name = name, button = btn, page = page, scroll = scroll }
+	table.insert(tabs, tab)
+
+	btn.MouseButton1Click:Connect(function()
+		home.Visible = false
+		for _, t in ipairs(tabs) do
+			t.page.Visible = false
+			t.button.BackgroundTransparency = 0.15
+			t.button.BackgroundColor3 = PANEL
+			t.button.TextColor3 = WHITE
+		end
+		page.Visible = true
+		btn.BackgroundTransparency = 0
+		btn.BackgroundColor3 = WHITE
+		btn.TextColor3 = BLACK
+		activeTab = tab
+	end)
+
+	return tab, scroll
+end
+
+homeBtn.MouseButton1Click:Connect(function()
+	home.Visible = true
+	for _, t in ipairs(tabs) do
+		t.page.Visible = false
+		t.button.BackgroundTransparency = 0.15
+		t.button.BackgroundColor3 = PANEL
+		t.button.TextColor3 = WHITE
+	end
+end)
+
+local createButton = newButton
+local createLabel = newLabel
+local createNumberBox = newTextBox
+
+-- ON/OFFトグルボタン共通部品（色が変わる）
+local function setBtnVisual(btn, on)
+	btn.BackgroundColor3 = on and ON_COLOR or PANEL
+	btn.BackgroundTransparency = on and 0.2 or BG_TRANSPARENCY
+end
+
+----------------------------------------------------------------
+-- ヘルパー（Humanoid / Remote）
+----------------------------------------------------------------
 local function getHumanoid()
-	local char = LocalPlayer.Character
+	local char = player.Character
 	if not char then return nil end
 	return char:FindFirstChildOfClass("Humanoid")
 end
 
----------------------------------------------------------
--- TAB 1: Speed
----------------------------------------------------------
-local speedTab = createTab("Speed", 1)
+local GrabEvents = ReplicatedStorage:WaitForChild("GrabEvents")
 
-createLabel(speedTab.page, "Walk Speed", 1)
-local speedBox = createNumberBox(speedTab.page, "e.g. 50", 2)
-local speedStatus = createLabel(speedTab.page, "Current: -", 3)
+----------------------------------------------------------------
+-- TAB: Speed
+----------------------------------------------------------------
+local speedTab, speedScroll = createTab("Speed", 1, "⚡")
+local speedPage = speedScroll
+
+createLabel(speedPage, "Walk Speed", 1)
+local speedBox = createNumberBox(speedPage, "e.g. 50", 2)
+local speedStatus = createLabel(speedPage, "Current: -", 3)
 
 local targetWalkSpeed = nil
 local walkLoopConn = nil
-
 local function startWalkLoop()
 	if walkLoopConn then return end
 	walkLoopConn = RunService.Heartbeat:Connect(function()
 		if targetWalkSpeed == nil then return end
 		local hum = getHumanoid()
-		if hum and hum.WalkSpeed ~= targetWalkSpeed then
-			hum.WalkSpeed = targetWalkSpeed
-		end
+		if hum and hum.WalkSpeed ~= targetWalkSpeed then hum.WalkSpeed = targetWalkSpeed end
 	end)
 end
-
-createButton(speedTab.page, "Apply Walk Speed", 4, function()
+createButton(speedPage, "Apply Walk Speed", 4, function()
 	local num = tonumber(speedBox.Text)
-	if not num or num ~= num or num < 0 then
-		speedStatus.Text = "Invalid input!"
-		return
-	end
+	if not num or num ~= num or num < 0 then speedStatus.Text = "Invalid input!"; return end
 	local hum = getHumanoid()
-	if not hum then
-		speedStatus.Text = "Humanoid not found!"
-		return
-	end
-	targetWalkSpeed = num
-	hum.WalkSpeed = num
-	startWalkLoop()
+	if not hum then speedStatus.Text = "Humanoid not found!"; return end
+	targetWalkSpeed = num; hum.WalkSpeed = num; startWalkLoop()
 	speedStatus.Text = string.format("WalkSpeed = %.1f (locked)", num)
 end)
 
-createLabel(speedTab.page, "Jump Power", 5)
-local jumpBox = createNumberBox(speedTab.page, "e.g. 100", 6)
-local jumpStatus = createLabel(speedTab.page, "Current: -", 7)
+createLabel(speedPage, "Jump Power", 5)
+local jumpBox = createNumberBox(speedPage, "e.g. 100", 6)
+local jumpStatus = createLabel(speedPage, "Current: -", 7)
 
 local targetJumpPower = nil
 local jumpLoopConn = nil
-
 local function startJumpLoop()
 	if jumpLoopConn then return end
 	jumpLoopConn = RunService.Heartbeat:Connect(function()
@@ -526,533 +778,258 @@ local function startJumpLoop()
 		if hum.JumpPower ~= targetJumpPower then hum.JumpPower = targetJumpPower end
 	end)
 end
-
-createButton(speedTab.page, "Apply Jump Power", 8, function()
+createButton(speedPage, "Apply Jump Power", 8, function()
 	local num = tonumber(jumpBox.Text)
-	if not num or num ~= num or num < 0 then
-		jumpStatus.Text = "Invalid input!"
-		return
-	end
+	if not num or num ~= num or num < 0 then jumpStatus.Text = "Invalid input!"; return end
 	local hum = getHumanoid()
-	if not hum then
-		jumpStatus.Text = "Humanoid not found!"
-		return
-	end
-	targetJumpPower = num
-	hum.UseJumpPower = true
-	hum.JumpPower = num
-	startJumpLoop()
+	if not hum then jumpStatus.Text = "Humanoid not found!"; return end
+	targetJumpPower = num; hum.UseJumpPower = true; hum.JumpPower = num; startJumpLoop()
 	jumpStatus.Text = string.format("JumpPower = %.1f (locked)", num)
 end)
 
 RunService.Heartbeat:Connect(function()
 	local hum = getHumanoid()
 	if hum then
-		if targetWalkSpeed then
-			speedStatus.Text = string.format("WalkSpeed = %.1f / %s", hum.WalkSpeed, tostring(targetWalkSpeed))
-		end
-		if targetJumpPower then
-			jumpStatus.Text = string.format("JumpPower = %.1f / %s", hum.JumpPower, tostring(targetJumpPower))
-		end
+		if targetWalkSpeed then speedStatus.Text = string.format("WalkSpeed = %.1f / %s", hum.WalkSpeed, tostring(targetWalkSpeed)) end
+		if targetJumpPower then jumpStatus.Text = string.format("JumpPower = %.1f / %s", hum.JumpPower, tostring(targetJumpPower)) end
 	end
 end)
 
----------------------------------------------------------
--- TAB 2: TP（移動 + Fly）
----------------------------------------------------------
-local tpTab = createTab("TP", 2)
+----------------------------------------------------------------
+-- TAB: TP
+----------------------------------------------------------------
+local tpTab, tpPage = createTab("TP", 2, "◎")
 local savedPosition = nil
 
-local tpSubPanel = Instance.new("Frame")
-tpSubPanel.Name = "TPSubPanel"
-tpSubPanel.Size = UDim2.new(0, 200, 0, 150)
-tpSubPanel.Position = UDim2.new(0.5, 280, 0.5, -65)
-tpSubPanel.BackgroundColor3 = BG_COLOR
-tpSubPanel.BackgroundTransparency = BG_TRANSPARENCY
-tpSubPanel.BorderSizePixel = 0
-tpSubPanel.Visible = false
-tpSubPanel.Active = true
-tpSubPanel.Parent = screenGui
-makeDraggable(tpSubPanel)
+local tpSubPanel = make("Frame", {
+	Size = UDim2.new(0, 200, 0, 150),
+	Position = UDim2.new(0.5, 280, 0.5, -65),
+	BackgroundColor3 = BLACK, BackgroundTransparency = 0.1,
+	BorderSizePixel = 0, Visible = false, Active = true,
+}, gui)
+round(tpSubPanel, 8); stroke(tpSubPanel)
+makeDraggable(tpSubPanel, tpSubPanel)
 
-local tpSubStroke = Instance.new("UIStroke")
-tpSubStroke.Color = BORDER_COLOR
-tpSubStroke.Thickness = 1.5
-tpSubStroke.Parent = tpSubPanel
-table.insert(updateBorderColorFuncs, function(c) tpSubStroke.Color = c end)
+local tpSubHeader = make("Frame", {Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1}, tpSubPanel)
+label(tpSubHeader, "Teleport", 12, WHITE, Enum.Font.GothamBold, UDim2.new(0, 10, 0, 0), UDim2.new(1, -30, 1, 0))
+local tpSubClose = make("TextButton", {
+	Size = UDim2.new(0, 22, 0, 20), Position = UDim2.new(1, -26, 0, 3), BackgroundColor3 = PANEL,
+	Text = "×", TextColor3 = WHITE, TextSize = 11, Font = Enum.Font.GothamBold,
+}, tpSubHeader)
+round(tpSubClose, 4); stroke(tpSubClose)
+tpSubClose.MouseButton1Click:Connect(function() tpSubPanel.Visible = false end)
 
-local tpSubCorner = Instance.new("UICorner")
-tpSubCorner.CornerRadius = UDim.new(0, 8)
-tpSubCorner.Parent = tpSubPanel
-
-local tpSubHeader = Instance.new("Frame")
-tpSubHeader.Size = UDim2.new(1, 0, 0, 26)
-tpSubHeader.BackgroundTransparency = 1
-tpSubHeader.Parent = tpSubPanel
-
-local tpSubTitle = Instance.new("TextLabel")
-tpSubTitle.Size = UDim2.new(1, -30, 1, 0)
-tpSubTitle.Position = UDim2.new(0, 10, 0, 0)
-tpSubTitle.BackgroundTransparency = 1
-tpSubTitle.Text = "Teleport"
-tpSubTitle.TextColor3 = TEXT_COLOR
-tpSubTitle.TextSize = 14
-tpSubTitle.Font = Enum.Font.GothamBlack
-tpSubTitle.TextXAlignment = Enum.TextXAlignment.Left
-tpSubTitle.Parent = tpSubHeader
-table.insert(updateTextColorFuncs, function(c) tpSubTitle.TextColor3 = c end)
-
-local tpSubClose = Instance.new("TextButton")
-tpSubClose.Size = UDim2.new(0, 22, 0, 20)
-tpSubClose.Position = UDim2.new(1, -26, 0, 3)
-tpSubClose.BackgroundColor3 = BG_COLOR
-tpSubClose.BackgroundTransparency = BG_TRANSPARENCY
-tpSubClose.Text = "×"
-tpSubClose.TextColor3 = TEXT_COLOR
-tpSubClose.TextSize = 13
-tpSubClose.Font = Enum.Font.GothamBlack
-tpSubClose.Parent = tpSubHeader
-table.insert(updateTextColorFuncs, function(c) tpSubClose.TextColor3 = c end)
-
-local tpSubCloseStroke = Instance.new("UIStroke")
-tpSubCloseStroke.Color = BORDER_COLOR
-tpSubCloseStroke.Thickness = 1
-tpSubCloseStroke.Parent = tpSubClose
-table.insert(updateBorderColorFuncs, function(c) tpSubCloseStroke.Color = c end)
-
-local tpSubCloseCorner = Instance.new("UICorner")
-tpSubCloseCorner.CornerRadius = UDim.new(0, 4)
-tpSubCloseCorner.Parent = tpSubClose
-
-local tpSubBody = Instance.new("Frame")
-tpSubBody.Size = UDim2.new(1, -16, 1, -32)
-tpSubBody.Position = UDim2.new(0, 8, 0, 28)
-tpSubBody.BackgroundTransparency = 1
-tpSubBody.Parent = tpSubPanel
-
-local tpSubLayout = Instance.new("UIListLayout")
-tpSubLayout.SortOrder = Enum.SortOrder.LayoutOrder
-tpSubLayout.Padding = UDim.new(0, 6)
-tpSubLayout.Parent = tpSubBody
-
+local tpSubBody = make("Frame", {Size = UDim2.new(1, -16, 1, -32), Position = UDim2.new(0, 8, 0, 28), BackgroundTransparency = 1}, tpSubPanel)
+make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6)}, tpSubBody)
 local tpStatus = createLabel(tpSubBody, "No position saved", 1)
-
 createButton(tpSubBody, "Save Position", 2, function()
-	local char = LocalPlayer.Character
-	if not char then return end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
+	local char = player.Character; if not char then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
 	savedPosition = hrp.CFrame
 	tpStatus.Text = string.format("Saved: %.1f, %.1f, %.1f", savedPosition.X, savedPosition.Y, savedPosition.Z)
 end)
-
 createButton(tpSubBody, "Teleport to Saved", 3, function()
-	if not savedPosition then
-		tpStatus.Text = "No position saved!"
-		return
-	end
-	local char = LocalPlayer.Character
-	if not char then return end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
-	hrp.CFrame = savedPosition
-	tpStatus.Text = "Teleported!"
+	if not savedPosition then tpStatus.Text = "No position saved!"; return end
+	local char = player.Character; if not char then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
+	hrp.CFrame = savedPosition; tpStatus.Text = "Teleported!"
 end)
 
-createButton(tpTab.page, "Open Teleport Panel", 1, function()
+createButton(tpPage, "Open Teleport Panel", 1, function()
 	tpSubPanel.Visible = true
-	tpSubPanel.Position = UDim2.new(
-		mainFrame.Position.X.Scale,
-		mainFrame.Position.X.Offset + mainFrame.AbsoluteSize.X + 10,
-		mainFrame.Position.Y.Scale,
-		mainFrame.Position.Y.Offset
-	)
+	tpSubPanel.Position = UDim2.new(main.Position.X.Scale, main.Position.X.Offset + main.AbsoluteSize.X + 10, main.Position.Y.Scale, main.Position.Y.Offset)
 end)
 
-tpSubClose.MouseButton1Click:Connect(function()
-	tpSubPanel.Visible = false
-end)
-
----------------------------------------------------------
--- Fly 機能（TPタブ内）
----------------------------------------------------------
 local flySpeedIndex = 1
 local flyActive = false
 local flyConnection = nil
 local flyBV = nil
 local flyBG = nil
 local flyUpDown = 0
-
 local noclipActive = false
 local noclipConnection = nil
 
-createLabel(tpTab.page, "Fly Controls", 2)
+createLabel(tpPage, "Fly Controls", 2)
 
--- Fly パネル（TPタブ内）
-local flyFrame = Instance.new("Frame")
-flyFrame.Size = UDim2.new(1, 0, 0, 90)
-flyFrame.BackgroundColor3 = BG_COLOR
-flyFrame.BackgroundTransparency = BG_TRANSPARENCY
-flyFrame.BorderSizePixel = 0
-flyFrame.LayoutOrder = 3
-flyFrame.Parent = tpTab.page
+local flyFrame = make("Frame", {Size = UDim2.new(1, 0, 0, 90), BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, LayoutOrder = 3, ZIndex = 3}, tpPage)
+round(flyFrame, 5); stroke(flyFrame)
 
-local flyFrameStroke = Instance.new("UIStroke")
-flyFrameStroke.Color = BORDER_COLOR
-flyFrameStroke.Thickness = 1
-flyFrameStroke.Transparency = 0.5
-flyFrameStroke.Parent = flyFrame
-table.insert(updateBorderColorFuncs, function(c) flyFrameStroke.Color = c end)
+local flySpeedRow = make("Frame", {Size = UDim2.new(1, -8, 0, 34), Position = UDim2.new(0, 4, 0, 4), BackgroundTransparency = 1, ZIndex = 4}, flyFrame)
+local minusBtn = make("TextButton", {Size = UDim2.new(0, 34, 1, 0), BackgroundColor3 = PANEL, Text = "－", TextColor3 = WHITE, TextSize = 18, Font = Enum.Font.GothamBold, ZIndex = 4}, flySpeedRow)
+round(minusBtn, 4); stroke(minusBtn)
+local speedDisplay = make("TextLabel", {Size = UDim2.new(1, -80, 1, 0), Position = UDim2.new(0, 38, 0, 0), BackgroundColor3 = PANEL, Text = "10", TextColor3 = WHITE, TextSize = 16, Font = Enum.Font.GothamBold, ZIndex = 4}, flySpeedRow)
+round(speedDisplay, 4); stroke(speedDisplay)
+local plusBtn = make("TextButton", {Size = UDim2.new(0, 34, 1, 0), Position = UDim2.new(1, -34, 0, 0), BackgroundColor3 = PANEL, Text = "＋", TextColor3 = WHITE, TextSize = 18, Font = Enum.Font.GothamBold, ZIndex = 4}, flySpeedRow)
+round(plusBtn, 4); stroke(plusBtn)
 
-local flyFrameCorner = Instance.new("UICorner")
-flyFrameCorner.CornerRadius = UDim.new(0, 4)
-flyFrameCorner.Parent = flyFrame
+local flyUD = make("Frame", {Size = UDim2.new(1, -8, 0, 44), Position = UDim2.new(0, 4, 0, 42), BackgroundTransparency = 1, ZIndex = 4}, flyFrame)
+local upBtn = make("TextButton", {Size = UDim2.new(0.5, -2, 1, 0), BackgroundColor3 = PANEL, Text = "↑ UP", TextColor3 = WHITE, TextSize = 13, Font = Enum.Font.GothamBold, ZIndex = 4}, flyUD)
+round(upBtn, 4); stroke(upBtn)
+local downBtn = make("TextButton", {Size = UDim2.new(0.5, -2, 1, 0), Position = UDim2.new(0.5, 2, 0, 0), BackgroundColor3 = PANEL, Text = "↓ DOWN", TextColor3 = WHITE, TextSize = 13, Font = Enum.Font.GothamBold, ZIndex = 4}, flyUD)
+round(downBtn, 4); stroke(downBtn)
 
--- 速度調整行
-local flySpeedRow = Instance.new("Frame")
-flySpeedRow.Size = UDim2.new(1, -8, 0, 34)
-flySpeedRow.Position = UDim2.new(0, 4, 0, 4)
-flySpeedRow.BackgroundTransparency = 1
-flySpeedRow.Parent = flyFrame
-
-local minusBtn = Instance.new("TextButton")
-minusBtn.Size = UDim2.new(0, 34, 1, 0)
-minusBtn.Position = UDim2.new(0, 0, 0, 0)
-minusBtn.BackgroundColor3 = BG_COLOR
-minusBtn.BackgroundTransparency = BG_TRANSPARENCY
-minusBtn.Text = "－"
-minusBtn.TextColor3 = TEXT_COLOR
-minusBtn.TextSize = 20
-minusBtn.Font = Enum.Font.GothamBlack
-minusBtn.Parent = flySpeedRow
-table.insert(updateTextColorFuncs, function(c) minusBtn.TextColor3 = c end)
-
-local minusStroke = Instance.new("UIStroke")
-minusStroke.Color = BORDER_COLOR
-minusStroke.Thickness = 1
-minusStroke.Parent = minusBtn
-table.insert(updateBorderColorFuncs, function(c) minusStroke.Color = c end)
-
-local minusCorner = Instance.new("UICorner")
-minusCorner.CornerRadius = UDim.new(0, 4)
-minusCorner.Parent = minusBtn
-
-local speedDisplay = Instance.new("TextLabel")
-speedDisplay.Size = UDim2.new(1, -80, 1, 0)
-speedDisplay.Position = UDim2.new(0, 38, 0, 0)
-speedDisplay.BackgroundColor3 = PANEL_COLOR
-speedDisplay.BackgroundTransparency = BG_TRANSPARENCY
-speedDisplay.Text = "10"
-speedDisplay.TextColor3 = TEXT_COLOR
-speedDisplay.TextSize = 18
-speedDisplay.Font = Enum.Font.GothamBlack
-speedDisplay.Parent = flySpeedRow
-table.insert(updateTextColorFuncs, function(c) speedDisplay.TextColor3 = c end)
-
-local speedDisplayStroke = Instance.new("UIStroke")
-speedDisplayStroke.Color = BORDER_COLOR
-speedDisplayStroke.Thickness = 1
-speedDisplayStroke.Parent = speedDisplay
-table.insert(updateBorderColorFuncs, function(c) speedDisplayStroke.Color = c end)
-
-local speedDisplayCorner = Instance.new("UICorner")
-speedDisplayCorner.CornerRadius = UDim.new(0, 4)
-speedDisplayCorner.Parent = speedDisplay
-
-local plusBtn = Instance.new("TextButton")
-plusBtn.Size = UDim2.new(0, 34, 1, 0)
-plusBtn.Position = UDim2.new(1, -34, 0, 0)
-plusBtn.BackgroundColor3 = BG_COLOR
-plusBtn.BackgroundTransparency = BG_TRANSPARENCY
-plusBtn.Text = "＋"
-plusBtn.TextColor3 = TEXT_COLOR
-plusBtn.TextSize = 20
-plusBtn.Font = Enum.Font.GothamBlack
-plusBtn.Parent = flySpeedRow
-table.insert(updateTextColorFuncs, function(c) plusBtn.TextColor3 = c end)
-
-local plusStroke = Instance.new("UIStroke")
-plusStroke.Color = BORDER_COLOR
-plusStroke.Thickness = 1
-plusStroke.Parent = plusBtn
-table.insert(updateBorderColorFuncs, function(c) plusStroke.Color = c end)
-
-local plusCorner = Instance.new("UICorner")
-plusCorner.CornerRadius = UDim.new(0, 4)
-plusCorner.Parent = plusBtn
-
--- 上下移動ボタン
-local flyUD = Instance.new("Frame")
-flyUD.Size = UDim2.new(1, -8, 0, 44)
-flyUD.Position = UDim2.new(0, 4, 0, 42)
-flyUD.BackgroundTransparency = 1
-flyUD.Parent = flyFrame
-
-local upBtn = Instance.new("TextButton")
-upBtn.Size = UDim2.new(0.5, -2, 1, 0)
-upBtn.Position = UDim2.new(0, 0, 0, 0)
-upBtn.BackgroundColor3 = BG_COLOR
-upBtn.BackgroundTransparency = BG_TRANSPARENCY
-upBtn.Text = "↑ UP"
-upBtn.TextColor3 = TEXT_COLOR
-upBtn.TextSize = 14
-upBtn.Font = Enum.Font.GothamBlack
-upBtn.Parent = flyUD
-table.insert(updateTextColorFuncs, function(c) upBtn.TextColor3 = c end)
-
-local upStroke = Instance.new("UIStroke")
-upStroke.Color = BORDER_COLOR
-upStroke.Thickness = 1
-upStroke.Parent = upBtn
-table.insert(updateBorderColorFuncs, function(c) upStroke.Color = c end)
-
-local upCorner = Instance.new("UICorner")
-upCorner.CornerRadius = UDim.new(0, 4)
-upCorner.Parent = upBtn
-
-local downBtn = Instance.new("TextButton")
-downBtn.Size = UDim2.new(0.5, -2, 1, 0)
-downBtn.Position = UDim2.new(0.5, 2, 0, 0)
-downBtn.BackgroundColor3 = BG_COLOR
-downBtn.BackgroundTransparency = BG_TRANSPARENCY
-downBtn.Text = "↓ DOWN"
-downBtn.TextColor3 = TEXT_COLOR
-downBtn.TextSize = 14
-downBtn.Font = Enum.Font.GothamBlack
-downBtn.Parent = flyUD
-table.insert(updateTextColorFuncs, function(c) downBtn.TextColor3 = c end)
-
-local downStroke = Instance.new("UIStroke")
-downStroke.Color = BORDER_COLOR
-downStroke.Thickness = 1
-downStroke.Parent = downBtn
-table.insert(updateBorderColorFuncs, function(c) downStroke.Color = c end)
-
-local downCorner = Instance.new("UICorner")
-downCorner.CornerRadius = UDim.new(0, 4)
-downCorner.Parent = downBtn
-
-local flyInfoLabel = createLabel(tpTab.page, "Speed: 10 studs/s | Status: OFF", 4)
+local flyInfoLabel = createLabel(tpPage, "Speed: 10 studs/s | Status: OFF", 4)
 
 local function updateFlySpeedDisplay()
 	local speed = flySpeedIndex * 10
 	speedDisplay.Text = tostring(speed)
 	flyInfoLabel.Text = string.format("Speed: %d studs/s | Status: %s", speed, flyActive and "ON" or "OFF")
 end
+plusBtn.MouseButton1Click:Connect(function() flySpeedIndex += 1; updateFlySpeedDisplay() end)
+minusBtn.MouseButton1Click:Connect(function() if flySpeedIndex > 1 then flySpeedIndex -= 1; updateFlySpeedDisplay() end end)
 
-plusBtn.MouseButton1Click:Connect(function()
-	flySpeedIndex = flySpeedIndex + 1
-	updateFlySpeedDisplay()
-end)
-
-minusBtn.MouseButton1Click:Connect(function()
-	if flySpeedIndex > 1 then
-		flySpeedIndex = flySpeedIndex - 1
-		updateFlySpeedDisplay()
-	end
-end)
-
--- 上下ボタン押下中フラグ
 upBtn.MouseButton1Down:Connect(function() flyUpDown = 1 end)
 upBtn.MouseButton1Up:Connect(function() if flyUpDown == 1 then flyUpDown = 0 end end)
 upBtn.MouseLeave:Connect(function() if flyUpDown == 1 then flyUpDown = 0 end end)
-
 downBtn.MouseButton1Down:Connect(function() flyUpDown = -1 end)
 downBtn.MouseButton1Up:Connect(function() if flyUpDown == -1 then flyUpDown = 0 end end)
 downBtn.MouseLeave:Connect(function() if flyUpDown == -1 then flyUpDown = 0 end end)
 
 local function stopFly()
-	flyActive = false
-	flyUpDown = 0
-	if flyConnection then
-		flyConnection:Disconnect()
-		flyConnection = nil
-	end
-	if flyBV then
-		pcall(function() flyBV:Destroy() end)
-		flyBV = nil
-	end
-	if flyBG then
-		pcall(function() flyBG:Destroy() end)
-		flyBG = nil
-	end
+	flyActive = false; flyUpDown = 0
+	if flyConnection then flyConnection:Disconnect(); flyConnection = nil end
+	if flyBV then pcall(function() flyBV:Destroy() end); flyBV = nil end
+	if flyBG then pcall(function() flyBG:Destroy() end); flyBG = nil end
 	updateFlySpeedDisplay()
 end
 
 local function startFly()
-	local char = LocalPlayer.Character
-	if not char then return end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
-	if not hrp then return end
-
+	local char = player.Character; if not char then return false end
+	local hrp = char:FindFirstChild("HumanoidRootPart"); if not hrp then return false end
 	flyActive = true
-
-	flyBV = Instance.new("BodyVelocity")
-	flyBV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-	flyBV.Velocity = Vector3.zero
-	flyBV.Parent = hrp
-
-	flyBG = Instance.new("BodyGyro")
-	flyBG.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-	flyBG.P = 90000
-	flyBG.D = 100
-	flyBG.CFrame = hrp.CFrame
-	flyBG.Parent = hrp
-
+	flyBV = Instance.new("BodyVelocity"); flyBV.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+	flyBV.Velocity = Vector3.zero; flyBV.Parent = hrp
+	flyBG = Instance.new("BodyGyro"); flyBG.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+	flyBG.P = 90000; flyBG.D = 100; flyBG.CFrame = hrp.CFrame; flyBG.Parent = hrp
 	flyConnection = RunService.RenderStepped:Connect(function()
 		if not flyActive then return end
-		local c = LocalPlayer.Character
-		if not c then return end
-		local root = c:FindFirstChild("HumanoidRootPart")
-		if not root or not flyBV then return end
-
-		local cam = workspace.CurrentCamera
-		if not cam then return end
+		local c = player.Character; if not c then return end
+		local root = c:FindFirstChild("HumanoidRootPart"); if not root or not flyBV then return end
+		local cam = workspace.CurrentCamera; if not cam then return end
 		local moveDir = Vector3.zero
-
-		local forward = cam.CFrame.LookVector
-		local right = cam.CFrame.RightVector
-
+		local forward = cam.CFrame.LookVector; local right = cam.CFrame.RightVector
 		if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + forward end
 		if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - forward end
 		if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + right end
 		if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - right end
-
-		-- モバイルスティック
 		local hum = c:FindFirstChildOfClass("Humanoid")
 		if hum and hum.MoveDirection.Magnitude > 0.05 then
-			local look = cam.CFrame.LookVector
-			look = Vector3.new(look.X, 0, look.Z).Unit
-			local rightFlat = cam.CFrame.RightVector
-			rightFlat = Vector3.new(rightFlat.X, 0, rightFlat.Z).Unit
+			local look = cam.CFrame.LookVector; look = Vector3.new(look.X, 0, look.Z).Unit
+			local rightFlat = cam.CFrame.RightVector; rightFlat = Vector3.new(rightFlat.X, 0, rightFlat.Z).Unit
 			moveDir = moveDir + (look * hum.MoveDirection.Z + rightFlat * hum.MoveDirection.X)
 		end
-
 		if flyUpDown == 1 or UserInputService:IsKeyDown(Enum.KeyCode.Space) then
 			moveDir = moveDir + Vector3.new(0, 1, 0)
 		elseif flyUpDown == -1 or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
 			moveDir = moveDir - Vector3.new(0, 1, 0)
 		end
-
-		if moveDir.Magnitude > 0 then
-			flyBV.Velocity = moveDir.Unit * (flySpeedIndex * 10)
-		else
-			flyBV.Velocity = Vector3.zero
-		end
+		if moveDir.Magnitude > 0 then flyBV.Velocity = moveDir.Unit * (flySpeedIndex * 10) else flyBV.Velocity = Vector3.zero end
 		if flyBG then flyBG.CFrame = cam.CFrame end
 	end)
 	updateFlySpeedDisplay()
+	return true
 end
 
+-- ★修正: ボタン変数を先に宣言（自分自身をクロージャ内で参照できるように）
 local flyToggleBtn
-flyToggleBtn = createButton(tpTab.page, "Toggle Fly (OFF)", 5, function()
+flyToggleBtn = createButton(tpPage, "Toggle Fly (OFF)", 5, function()
 	if flyActive then
 		stopFly()
 		flyToggleBtn.Text = "Toggle Fly (OFF)"
+		setBtnVisual(flyToggleBtn, false)
 	else
-		local ok, err = pcall(startFly)
-		if ok then
+		local ok, res = pcall(startFly)
+		if ok and res then
 			flyToggleBtn.Text = "Toggle Fly (ON)"
+			setBtnVisual(flyToggleBtn, true)
 		else
-			warn("[Fly] Error:", err)
+			stopFly()
+			warn("[Fly] Error:", res)
 		end
 	end
 end)
 
 local noclipBtn
-noclipBtn = createButton(tpTab.page, "Toggle Noclip (OFF)", 6, function()
+noclipBtn = createButton(tpPage, "Toggle Noclip (OFF)", 6, function()
 	noclipActive = not noclipActive
+	setBtnVisual(noclipBtn, noclipActive)
 	if noclipActive then
 		noclipBtn.Text = "Toggle Noclip (ON)"
 		noclipConnection = RunService.Stepped:Connect(function()
-			local char = LocalPlayer.Character
-			if not char then return end
+			local char = player.Character; if not char then return end
 			for _, part in ipairs(char:GetDescendants()) do
-				if part:IsA("BasePart") and part.CanCollide then
-					part.CanCollide = false
-				end
+				if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
 			end
 		end)
 	else
 		noclipBtn.Text = "Toggle Noclip (OFF)"
-		if noclipConnection then
-			noclipConnection:Disconnect()
-			noclipConnection = nil
-		end
-		local char = LocalPlayer.Character
-		if char then
-			for _, part in ipairs(char:GetDescendants()) do
-				if part:IsA("BasePart") then part.CanCollide = true end
-			end
-		end
+		if noclipConnection then noclipConnection:Disconnect(); noclipConnection = nil end
+		local char = player.Character
+		if char then for _, part in ipairs(char:GetDescendants()) do if part:IsA("BasePart") then part.CanCollide = true end end end
 	end
 end)
 
----------------------------------------------------------
--- TAB 3: Antis（スタンドアロン版Antisをここに組み込み）
----------------------------------------------------------
-local antisTab = createTab("Antis", 3)
-local antisPage = antisTab.page
+----------------------------------------------------------------
+-- TAB: Antis
+----------------------------------------------------------------
+local antisTab, antisPage = createTab("Antis", 3, "⛨")
 
 task.spawn(function()
-	local Players = game:GetService("Players")
-	local ReplicatedStorage = game:GetService("ReplicatedStorage")
-	local RunService = game:GetService("RunService")
-	local PhysicsService = game:GetService("PhysicsService")
-	local UserInputService = game:GetService("UserInputService")
+	local Players_ = Players
+	local ReplicatedStorage_ = ReplicatedStorage
+	local RunService_ = RunService
+	local PhysicsService_ = PhysicsService
 
-	local lp = Players.LocalPlayer
+	local lp = Players_.LocalPlayer
 	local camera = workspace.CurrentCamera
 
-	-- 二重実行防止
 	if getgenv then
-		if getgenv().__AntisStandalone then
-			pcall(getgenv().__AntisStandalone)
-		end
+		if getgenv().__AntisStandalone then pcall(getgenv().__AntisStandalone) end
 	end
 
-	------------------------------------------------------------------ 基本ヘルパー
 	local alive = true
-	local S = {} -- トグル状態
+	local S = {}
 	local conns = {}
 	local cleanups = {}
 
-	local function track(c)
-		conns[#conns + 1] = c
-		return c
-	end
+	local function track(c) conns[#conns + 1] = c; return c end
 
-	local function remote(folder, name, noEvents)
-		local f = ReplicatedStorage:WaitForChild(folder .. (noEvents and "" or "Events"), 3)
-		return f and f:WaitForChild(name, 3)
+	-- ★修正: リモートは待たずに探し、見つかるまで毎回再検索（UIを即表示するため）
+	local function findRemote(folder, name, noEvents)
+		local f = ReplicatedStorage_:FindFirstChild(folder .. (noEvents and "" or "Events"))
+		return f and f:FindFirstChild(name)
 	end
+	local remoteDefs = {
+		Struggle = { "Character", "Struggle" },
+		Ragdoll = { "Character", "RagdollRemote" },
+		SetNetworkOwner = { "Grab", "SetNetworkOwner" },
+		DestroyGrabLine = { "Grab", "DestroyGrabLine" },
+	}
+	local R = setmetatable({}, {
+		__index = function(t, k)
+			local d = remoteDefs[k]
+			if not d then return nil end
+			local r = findRemote(d[1], d[2])
+			if r then rawset(t, k, r) end
+			return r
+		end,
+	})
 
-	local StarterGui = game:GetService("StarterGui")
+	local StarterGui_ = game:GetService("StarterGui")
 	local function notify(text)
 		pcall(function()
-			StarterGui:SetCore("SendNotification", { Title = "Antis", Text = text, Duration = 4 })
+			StarterGui_:SetCore("SendNotification", { Title = "Antis", Text = text, Duration = 4 })
 		end)
 		print("[Antis] " .. text)
 	end
 
-	local R = {
-		Struggle = remote("Character", "Struggle"),
-		Ragdoll = remote("Character", "RagdollRemote"),
-		SetNetworkOwner = remote("Grab", "SetNetworkOwner"),
-		DestroyGrabLine = remote("Grab", "DestroyGrabLine"),
-	}
-
 	local function char(plr)
 		plr = plr or lp
 		local c = plr.Character
-		if not c then
-			return
-		end
+		if not c then return end
 		local root = c:FindFirstChild("realHrp") or c:FindFirstChild("HumanoidRootPart")
 		local hum = c:FindFirstChildOfClass("Humanoid")
-		if root and hum then
-			return c, root, hum
-		end
+		if root and hum then return c, root, hum end
 	end
 
 	local function resetVelocity(p)
@@ -1065,30 +1042,23 @@ task.spawn(function()
 	local function toggleCollisions(c, canCollide)
 		for _, p in ipairs(c:GetChildren()) do
 			if p:IsA("BasePart") then
-				if canCollide then
-					p.CanCollide = (p.Name == "Torso" or p.Name == "Head")
+				if canCollide then p.CanCollide = (p.Name == "Torso" or p.Name == "Head")
 				else
 					p.CanCollide = false
 					local l = p:FindFirstChild("RagdollLimbPart")
-					if l and l.CanCollide then
-						l.CanCollide = false
-					end
+					if l and l.CanCollide then l.CanCollide = false end
 				end
 			end
 		end
 	end
 
 	local function findNicePart(model)
-		if not model or not model:IsA("Model") then
-			return
-		end
+		if not model or not model:IsA("Model") then return end
 		local first
 		for _, p in ipairs(model:GetDescendants()) do
 			if p:IsA("BasePart") and p.CanQuery and not p.Anchored and p.Name ~= "Button" then
 				first = first or p
-				if (p.AssemblyRootPart or p) == p then
-					return p
-				end
+				if (p.AssemblyRootPart or p) == p then return p end
 			end
 		end
 		return first
@@ -1096,19 +1066,18 @@ task.spawn(function()
 
 	local function grab(part)
 		local c, root, hum = char()
-		if not (root and hum and hum.Health > 0 and part and part.Parent and R.SetNetworkOwner) then
-			return
-		end
+		if not (root and hum and hum.Health > 0 and part and part.Parent and R.SetNetworkOwner) then return end
 		local from = (root.CFrame * CFrame.new(0, 1.593, 0)).Position
 		R.SetNetworkOwner:FireServer(part, CFrame.new(from, part.Position))
 	end
 
-	if not R.Struggle or not R.Ragdoll or not R.SetNetworkOwner then
-		notify("リモートが見つかりません。Fling Things and People で実行してください")
-	end
+	task.delay(5, function()
+		if not R.Struggle or not R.Ragdoll or not R.SetNetworkOwner then
+			notify("リモートが見つかりません。Fling Things and People で実行してください")
+		end
+	end)
 	notify("読み込み完了")
 
-	-- 安全プラットフォーム(Anti Void用)
 	local safePart = Instance.new("Part")
 	safePart.Name = "Safe Platform"
 	safePart.Size = Vector3.new(250, 5, 250)
@@ -1116,24 +1085,18 @@ task.spawn(function()
 	safePart.Position = Vector3.new(math.random(-25000, 25000), -500, math.random(-25000, 25000))
 	safePart.Parent = workspace
 
-	------------------------------------------------------------------ Anti Grab
-	local isHeld = lp:WaitForChild("IsHeld", 5)
+	-- Anti Grab
+	local isHeld
 	local antiGrabBusy = false
-	S.AGType = "Normal" -- Normal / Anti-Kill / No Ragdoll
+	S.AGType = "Normal"
 
 	local function runAntiGrab()
-		if not (S.AntiGrab and isHeld and isHeld.Value) or antiGrabBusy then
-			return
-		end
+		if not (S.AntiGrab and isHeld and isHeld.Value) or antiGrabBusy then return end
 		local c, root, hum = char()
 		local torso = c and c:FindFirstChild("Torso")
-		if not (c and torso and hum) then
-			return
-		end
+		if not (c and torso and hum) then return end
 		antiGrabBusy = true
-		if R.Struggle then
-			R.Struggle:FireServer()
-		end
+		if R.Struggle then R.Struggle:FireServer() end
 		hum.RequiresNeck = false
 		hum.AutoRotate = false
 		resetVelocity(root or torso)
@@ -1144,7 +1107,7 @@ task.spawn(function()
 		dir = dir.Magnitude > 0 and dir.Unit or Vector3.new(0, 0, -1)
 		local nextStruggle, nextRagdoll = 0, 0
 		local conn
-		conn = RunService.RenderStepped:Connect(function(dt)
+		conn = RunService_.RenderStepped:Connect(function(dt)
 			local now = tick()
 			if now >= nextStruggle and R.Struggle then
 				R.Struggle:FireServer()
@@ -1155,24 +1118,16 @@ task.spawn(function()
 				nextRagdoll = now + 1 / 30
 			end
 			local md = hum.MoveDirection
-			if md.Magnitude > 0 then
-				pos += md * 16 * dt
-			end
+			if md.Magnitude > 0 then pos += md * 16 * dt end
 			local flat = Vector3.new(md.X, 0, md.Z)
-			if flat.Magnitude > 0 then
-				dir = dir:Lerp(flat.Unit, math.min(dt * 12, 1)).Unit
-			end
+			if flat.Magnitude > 0 then dir = dir:Lerp(flat.Unit, math.min(dt * 12, 1)).Unit end
 			resetVelocity(root or torso)
 			torso.CFrame = CFrame.lookAt(pos, pos + dir)
 			hum.Sit = (S.AGType == "Anti-Kill")
 			for _, t in ipairs(hum:GetPlayingAnimationTracks()) do
-				if t.Animation and t.Animation.AnimationId == "rbxassetid://7047322890" then
-					t:Stop()
-				end
+				if t.Animation and t.Animation.AnimationId == "rbxassetid://7047322890" then t:Stop() end
 			end
-			if root and root:FindFirstChild("Scream") then
-				root.Scream.Playing = false
-			end
+			if root and root:FindFirstChild("Scream") then root.Scream.Playing = false end
 			if not isHeld.Value or not S.AntiGrab or not alive then
 				hum.AutoRotate = true
 				if S.AGType == "Anti-Kill" then
@@ -1189,23 +1144,22 @@ task.spawn(function()
 		end)
 	end
 
-	if isHeld then
-		track(isHeld:GetPropertyChangedSignal("Value"):Connect(runAntiGrab))
-	end
+	task.spawn(function()
+		isHeld = lp:WaitForChild("IsHeld", 30)
+		if isHeld and alive then
+			track(isHeld:GetPropertyChangedSignal("Value"):Connect(runAntiGrab))
+		end
+	end)
 
-	------------------------------------------------------------------ Anti Blobman
+	-- Anti Blobman
 	task.spawn(function()
 		local savedAttachment, marker
 		local function restore()
 			if savedAttachment and marker then
 				local _, root = char()
-				if root then
-					savedAttachment.Parent = root
-				end
+				if root then savedAttachment.Parent = root end
 			end
-			if marker then
-				marker:Destroy()
-			end
+			if marker then marker:Destroy() end
 			savedAttachment, marker = nil, nil
 		end
 		cleanups[#cleanups + 1] = restore
@@ -1218,50 +1172,36 @@ task.spawn(function()
 					if att then
 						task.wait(0.5)
 						savedAttachment = att
-						att.Parent = ReplicatedStorage
+						att.Parent = ReplicatedStorage_
 						marker = Instance.new("BoolValue")
 						marker.Name = "RootAttachment"
 						marker.Parent = root
 					end
-					if root.Massless then
-						root.Massless = false
-					end
+					if root.Massless then root.Massless = false end
 				end
-			elseif savedAttachment or marker then
-				restore()
-			end
+			elseif savedAttachment or marker then restore() end
 		end
 	end)
 
-	------------------------------------------------------------------ Anti Explosion
+	-- Anti Explosion
 	track(workspace.ChildAdded:Connect(function(child)
-		if not S.AntiExplosion or child.Name ~= "Part" then
-			return
-		end
+		if not S.AntiExplosion or child.Name ~= "Part" then return end
 		local c, root, hum = char()
-		if not (c and root and hum) then
-			return
-		end
-		local ok, dist = pcall(function()
-			return (child.Position - root.Position).Magnitude
-		end)
+		if not (c and root and hum) then return end
+		local ok, dist = pcall(function() return (child.Position - root.Position).Magnitude end)
 		if ok and dist <= 20 then
 			root.Anchored = true
 			task.wait(0.02)
-			if not hum.SeatPart then
-				hum.Sit = false
-			end
+			if not hum.SeatPart then hum.Sit = false end
 			for _, p in ipairs(c:GetDescendants()) do
-				if p.Name == "RagdollLimbPart" then
-					p.CanCollide = false
-				end
+				if p.Name == "RagdollLimbPart" then p.CanCollide = false end
 			end
 			resetVelocity(root)
 			root.Anchored = false
 		end
 	end))
 
-	------------------------------------------------------------------ Anti Burn
+	-- Anti Burn
 	task.spawn(function()
 		local map = workspace:WaitForChild("Map", 10)
 		local hole = map and map:FindFirstChild("Hole")
@@ -1272,31 +1212,20 @@ task.spawn(function()
 			return
 		end
 		local tex = ext:FindFirstChild("Tex")
-		if tex then
-			tex:Destroy()
-		end
+		if tex then tex:Destroy() end
 		ext.Transparency = 1
-
 		local function hook(c)
 			local root = c:WaitForChild("HumanoidRootPart", 3)
-			if not root then
-				return
-			end
+			if not root then return end
 			root.ChildAdded:Connect(function(child)
-				if not alive or not S.AntiBurn or child.Name ~= "FireParticleEmitter" then
-					return
-				end
+				if not alive or not S.AntiBurn or child.Name ~= "FireParticleEmitter" then return end
 				local original = ext.CFrame
 				local light = root:FindFirstChild("FireLight")
-				if light then
-					light:Destroy()
-				end
+				if light then light:Destroy() end
 				child.Enabled = false
-				local gui = lp.PlayerGui:FindFirstChild("ScreenOverlayGui")
-				gui = gui and gui:FindFirstChild("FireFade")
-				if gui then
-					gui.Visible = false
-				end
+				local gui2 = lp.PlayerGui:FindFirstChild("ScreenOverlayGui")
+				gui2 = gui2 and gui2:FindFirstChild("FireFade")
+				if gui2 then gui2.Visible = false end
 				while child.Parent and root.Parent do
 					ext.CFrame = root.CFrame
 					task.wait()
@@ -1305,12 +1234,10 @@ task.spawn(function()
 			end)
 		end
 		track(lp.CharacterAdded:Connect(hook))
-		if lp.Character then
-			hook(lp.Character)
-		end
+		if lp.Character then hook(lp.Character) end
 	end)
 
-	------------------------------------------------------------------ Anti Void
+	-- Anti Void
 	task.spawn(function()
 		while alive do
 			task.wait(0.03)
@@ -1327,7 +1254,7 @@ task.spawn(function()
 		end
 	end)
 
-	------------------------------------------------------------------ Anti Sticky
+	-- Anti Sticky
 	task.spawn(function()
 		while alive do
 			task.wait(0.1)
@@ -1342,15 +1269,11 @@ task.spawn(function()
 									and not (myToys and other:IsDescendantOf(myToys))
 									and not (workspace:FindFirstChild("PlotItems") and other:IsDescendantOf(workspace.PlotItems) and lp:FindFirstChild("InOwnedPlot") and not lp.InOwnedPlot.Value) then
 									for _, ch in ipairs(other:GetChildren()) do
-										if ch:IsA("TouchInterest") then
-											ch:Destroy()
-										end
+										if ch:IsA("TouchInterest") then ch:Destroy() end
 									end
 									if other.Parent then
 										local np = findNicePart(other.Parent)
-										if np then
-											grab(np)
-										end
+										if np then grab(np) end
 									end
 								end
 							end
@@ -1361,7 +1284,7 @@ task.spawn(function()
 		end
 	end)
 
-	------------------------------------------------------------------ Anti Snowball
+	-- Anti Snowball
 	task.spawn(function()
 		task.wait(0.5)
 		while alive do
@@ -1371,14 +1294,10 @@ task.spawn(function()
 				local weld = root and root:FindFirstChild("WeldHRP")
 				if weld and hum and hum.Health > 0 and R.Ragdoll then
 					R.Ragdoll:FireServer(root, 0.5)
-					if not hum.SeatPart then
-						hum.Sit = false
-					end
+					if not hum.SeatPart then hum.Sit = false end
 					hum.AutoRotate = true
 					if weld.Enabled then
-						pcall(function()
-							game:GetService("ContextActionService"):UnbindAction("JumpRemover")
-						end)
+						pcall(function() game:GetService("ContextActionService"):UnbindAction("JumpRemover") end)
 						hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
 						toggleCollisions(c, false)
 					end
@@ -1387,7 +1306,7 @@ task.spawn(function()
 		end
 	end)
 
-	------------------------------------------------------------------ Anti Paint
+	-- Anti Paint
 	local S_PaintRefresh
 	do
 		local touched = {}
@@ -1396,71 +1315,53 @@ task.spawn(function()
 				d.CanTouch = not S.AntiPaint
 				if S.AntiPaint and not touched[d] then
 					touched[d] = d:GetPropertyChangedSignal("CanTouch"):Connect(function()
-						if S.AntiPaint and d.CanTouch then
-							d.CanTouch = false
-						end
+						if S.AntiPaint and d.CanTouch then d.CanTouch = false end
 					end)
 				end
 			end
 		end
 		track(workspace.DescendantAdded:Connect(apply))
 		S_PaintRefresh = function()
-			for _, d in ipairs(workspace:GetDescendants()) do
-				apply(d)
-			end
+			for _, d in ipairs(workspace:GetDescendants()) do apply(d) end
 			if not S.AntiPaint then
-				for k, c in pairs(touched) do
-					c:Disconnect()
-					touched[k] = nil
-				end
+				for k, c in pairs(touched) do c:Disconnect(); touched[k] = nil end
 			end
 		end
 	end
 
-	------------------------------------------------------------------ Anti Poison
+	-- Anti Poison
 	local function applyPoison(on)
 		local map = workspace:FindFirstChild("Map")
 		local hole = map and map:FindFirstChild("Hole")
-		if not hole then
-			notify("Anti Poison: Hole が見つかりません")
-			return
-		end
+		if not hole then notify("Anti Poison: Hole が見つかりません"); return end
 		for _, n in ipairs({ "PoisonBigHole", "PoisonSmallHole" }) do
 			local h = hole:FindFirstChild(n)
 			if h then
 				for _, pn in ipairs({ "PoisonHurtPart", "PaintPlayerPart" }) do
 					local p = h:FindFirstChild(pn)
-					if p then
-						p.CanTouch = not on
-					end
+					if p then p.CanTouch = not on end
 				end
 			end
 		end
 	end
 
-	------------------------------------------------------------------ Anti Lag
+	-- Anti Lag
 	local function applyAntiLag(on)
 		local scripts = lp:FindFirstChild("PlayerScripts")
 		if scripts then
 			for _, n in ipairs({ "CharacterAndBeamMove", "StickyPartsTouchDetection" }) do
 				local s = scripts:FindFirstChild(n)
-				if s then
-					s.Enabled = not on
-				end
+				if s then s.Enabled = not on end
 			end
 		end
 		if on then
 			task.delay(1.5, function()
-				if not (alive and S.AntiLag) then
-					return
-				end
-				for _, plr in ipairs(Players:GetPlayers()) do
+				if not (alive and S.AntiLag) then return end
+				for _, plr in ipairs(Players_:GetPlayers()) do
 					local c = plr.Character
 					if c then
 						for _, ch in ipairs(c:GetChildren()) do
-							if ch.Name == "GrabParts" then
-								ch:Destroy()
-							end
+							if ch.Name == "GrabParts" then ch:Destroy() end
 						end
 					end
 				end
@@ -1468,7 +1369,6 @@ task.spawn(function()
 		end
 	end
 
-	-- Anti Lag中は SpawnedInToys 内の StickyWeld を外してラグを防ぐ(元: AntiShurikenLag)
 	track(workspace.DescendantAdded:Connect(function(d)
 		if S.AntiLag and d:IsA("WeldConstraint") and d.Name == "StickyWeld" then
 			task.defer(function()
@@ -1482,91 +1382,69 @@ task.spawn(function()
 		end
 	end))
 
-	------------------------------------------------------------------ Auto Anti Lag
-	local setToggleUI -- 後で定義
+	-- Auto Anti Lag
+	local setToggleUI
 	do
 		local ready = false
-		task.delay(2.5, function()
-			ready = true
-		end)
-		track(RunService.Heartbeat:Connect(function(dt)
-			if not (ready and S.AutoAntiLag) or S.AntiLag then
-				return
-			end
+		task.delay(2.5, function() ready = true end)
+		track(RunService_.Heartbeat:Connect(function(dt)
+			if not (ready and S.AutoAntiLag) or S.AntiLag then return end
 			if math.floor(1 / dt) < (S.AntiLagSens or 3) then
-				if setToggleUI then
-					setToggleUI("AntiLag", true)
-				end
+				if setToggleUI then setToggleUI("AntiLag", true) end
 			end
 		end))
 	end
 
-	------------------------------------------------------------------ Anti Network Ownership
-	-- 画面外(Y=1e20)に置いたトイを常に持ち続けて、自分のネットワークオーナーを奪われないようにする
-	local toyRemote = remote("MenuToys", "SpawnToyRemoteFunction", true)
-	local destroyRemote = remote("MenuToys", "DestroyToy", true)
-	local myToys = workspace:WaitForChild(lp.Name .. "SpawnedInToys", 10)
+	-- トイ関連（★修正: 待たずに毎回探す）
+	local function getToyRemote() return findRemote("MenuToys", "SpawnToyRemoteFunction", true) end
+	local function getDestroyRemote() return findRemote("MenuToys", "DestroyToy", true) end
+	local function getMyToys() return workspace:FindFirstChild(lp.Name .. "SpawnedInToys") end
 	local ANO_TOY = "FoodHamburger"
 
 	local function destroyToy(t)
-		if t and destroyRemote then
-			destroyRemote:FireServer(t)
-		end
+		local dr = getDestroyRemote()
+		if t and dr then dr:FireServer(t) end
 	end
 
 	local function spawnToy(name, cf)
-		if not (toyRemote and myToys) then
-			return
-		end
+		local toyRemote = getToyRemote()
+		local myToys = getMyToys()
+		if not (toyRemote and myToys) then return end
 		local found
 		local c
 		c = myToys.ChildAdded:Connect(function(ch)
-			if ch.Name == name then
-				found = ch
-				c:Disconnect()
-			end
+			if ch.Name == name then found = ch; c:Disconnect() end
 		end)
 		local _, root = char()
-		if not root then
-			c:Disconnect()
-			return
-		end
+		if not root then c:Disconnect(); return end
 		local spawnCF = CFrame.new((cf or (root.CFrame + Vector3.new(0, 15, 0))).Position) + Vector3.new(0, 0, 20)
 		task.spawn(function()
-			pcall(function()
-				toyRemote:InvokeServer(name, spawnCF, Vector3.zero)
-			end)
+			pcall(function() toyRemote:InvokeServer(name, spawnCF, Vector3.zero) end)
 		end)
 		local t0 = tick()
-		while not found and tick() - t0 < 1.3 do
-			task.wait()
-		end
+		while not found and tick() - t0 < 1.3 do task.wait() end
 		c:Disconnect()
 		return found
 	end
 
+	-- Anti Network Ownership
 	task.spawn(function()
 		local toy
 		local fakeEnd
 		while alive do
 			task.wait(0.05)
 			if S.AntiNetOwner then
-				-- EndGrabEarly を無効化(元スクリプトと同じ)
-				local ge = ReplicatedStorage:FindFirstChild("GrabEvents")
+				local ge = ReplicatedStorage_:FindFirstChild("GrabEvents")
 				if ge and not fakeEnd then
 					local old = ge:FindFirstChild("EndGrabEarly")
-					if old then
-						old:Destroy()
-					end
+					if old then old:Destroy() end
 					fakeEnd = Instance.new("RemoteEvent")
 					fakeEnd.Name = "EndGrabEarly"
 					fakeEnd.Parent = ge
 				end
 				local c, root, hum = char()
 				if c and root and hum and hum.Health > 0 then
-					if not toy or not toy.Parent then
-						toy = spawnToy(ANO_TOY, CFrame.new(0, 1e20, 0))
-					end
+					if not toy or not toy.Parent then toy = spawnToy(ANO_TOY, CFrame.new(0, 1e20, 0)) end
 					if toy then
 						local hold = toy:WaitForChild("HoldPart", 2)
 						local holdFn = hold and hold:WaitForChild("HoldItemRemoteFunction", 2)
@@ -1575,53 +1453,33 @@ task.spawn(function()
 							for _, p in ipairs(toy:GetDescendants()) do
 								if p:IsA("BasePart") then
 									p.CanCollide = false
-									if p:IsA("MeshPart") or p.Name == "Part" then
-										p.Transparency = 1
-									end
+									if p:IsA("MeshPart") or p.Name == "Part" then p.Transparency = 1 end
 								end
 							end
-							task.spawn(function()
-								pcall(function()
-									dropFn:InvokeServer(toy, CFrame.new(0, 1e20, 0), Vector3.zero)
-								end)
-							end)
-							task.spawn(function()
-								pcall(function()
-									holdFn:InvokeServer(toy, c)
-								end)
-							end)
+							task.spawn(function() pcall(function() dropFn:InvokeServer(toy, CFrame.new(0, 1e20, 0), Vector3.zero) end) end)
+							task.spawn(function() pcall(function() holdFn:InvokeServer(toy, c) end) end)
 						else
-							destroyToy(toy)
-							toy = nil
+							destroyToy(toy); toy = nil
 						end
 					end
 				end
 			elseif toy then
-				destroyToy(toy)
-				toy = nil
+				destroyToy(toy); toy = nil
 			end
 		end
-		if toy then
-			destroyToy(toy)
-		end
+		if toy then destroyToy(toy) end
 	end)
 
-	------------------------------------------------------------------ Anti Banana (足を飛ばしてバナナを無効化)
+	-- Anti Banana
 	local function breakLegs()
 		local c, root, hum = char()
 		local ragdolled = hum and hum:FindFirstChild("Ragdolled")
-		if not (c and root and hum and hum.Health > 0 and ragdolled and R.Ragdoll) then
-			return
-		end
+		if not (c and root and hum and hum.Health > 0 and ragdolled and R.Ragdoll) then return end
 		local parts = c:GetChildren()
 		R.Ragdoll:FireServer(root, 0.35)
 		local t0 = tick()
-		while not ragdolled.Value and tick() - t0 < 0.5 do
-			task.wait()
-		end
-		if not ragdolled.Value then
-			return
-		end
+		while not ragdolled.Value and tick() - t0 < 0.5 do task.wait() end
+		if not ragdolled.Value then return end
 		for _, p in ipairs(parts) do
 			if p:IsA("BasePart") and p.Name:find("Leg") then
 				p.CFrame = CFrame.new(0, -100000, 0)
@@ -1629,26 +1487,18 @@ task.spawn(function()
 			end
 		end
 		task.wait(0.15)
-		if not root.Parent then
-			return
-		end
+		if not root.Parent then return end
 		grab(root)
 		task.wait()
 		for _, p in ipairs(parts) do
-			if p.Parent and p:IsA("BasePart") then
-				resetVelocity(p)
-			end
+			if p.Parent and p:IsA("BasePart") then resetVelocity(p) end
 		end
 		R.Ragdoll:FireServer(root, 0)
-		RunService.Heartbeat:Wait()
+		RunService_.Heartbeat:Wait()
 		for _, p in ipairs(parts) do
-			if p.Parent and p:IsA("BasePart") then
-				resetVelocity(p)
-			end
+			if p.Parent and p:IsA("BasePart") then resetVelocity(p) end
 		end
-		if root.Parent and R.DestroyGrabLine then
-			R.DestroyGrabLine:FireServer(root)
-		end
+		if root.Parent and R.DestroyGrabLine then R.DestroyGrabLine:FireServer(root) end
 	end
 
 	task.spawn(function()
@@ -1663,17 +1513,12 @@ task.spawn(function()
 					hum.HipHeight = 2
 					local hc
 					hc = hum:GetPropertyChangedSignal("HipHeight"):Connect(function()
-						if not S.AntiBanana then
-							return hc:Disconnect()
-						end
+						if not S.AntiBanana then return hc:Disconnect() end
 						hum.HipHeight = 2
 					end)
 					breakLegs()
 					local t0 = tick()
-					while leg.Parent and hum.Health > 0 and tick() - t0 <= 0.75 do
-						task.wait()
-					end
-					-- 0.75秒経っても足が残っていたら次ループで再試行
+					while leg.Parent and hum.Health > 0 and tick() - t0 <= 0.75 do task.wait() end
 				elseif hum and hum.Health == 0 then
 					lp.CharacterAdded:Wait()
 					task.wait(0.5)
@@ -1682,7 +1527,7 @@ task.spawn(function()
 		end
 	end)
 
-	------------------------------------------------------------------ Anti Kick 2 (PCLDを壊してキック不能にする)
+	-- Anti Kick 2
 	task.spawn(function()
 		while alive do
 			task.wait(0.2)
@@ -1695,10 +1540,8 @@ task.spawn(function()
 						task.spawn(function()
 							repeat
 								hum.Health = 0
-								pcall(function()
-									hum:ChangeState(Enum.HumanoidStateType.Dead)
-								end)
-								RunService.Heartbeat:Wait()
+								pcall(function() hum:ChangeState(Enum.HumanoidStateType.Dead) end)
+								RunService_.Heartbeat:Wait()
 							until result
 						end)
 					end
@@ -1709,10 +1552,8 @@ task.spawn(function()
 						task.spawn(function()
 							repeat
 								h2.Health = 0
-								pcall(function()
-									h2:ChangeState(Enum.HumanoidStateType.Dead)
-								end)
-								RunService.Heartbeat:Wait()
+								pcall(function() h2:ChangeState(Enum.HumanoidStateType.Dead) end)
+								RunService_.Heartbeat:Wait()
 							until result2
 						end)
 						result2 = lp.CharacterAdded:Wait()
@@ -1727,79 +1568,56 @@ task.spawn(function()
 		end
 	end)
 
-	------------------------------------------------------------------ Hold Item (ハンバーガー等を持つ)
+	-- Hold Item
 	S.HoldItem = "FoodHamburger"
 	local heldToy
 	local function holdOnce()
 		local c, root, hum = char()
-		if not (c and root and hum and hum.Health > 0) then
-			return
-		end
+		if not (c and root and hum and hum.Health > 0) then return end
 		if heldToy and heldToy.Parent and heldToy.Name ~= S.HoldItem then
-			destroyToy(heldToy)
-			heldToy = nil
+			destroyToy(heldToy); heldToy = nil
 		end
-		if not (heldToy and heldToy.Parent) then
-			heldToy = spawnToy(S.HoldItem)
-		end
+		if not (heldToy and heldToy.Parent) then heldToy = spawnToy(S.HoldItem) end
 		if heldToy then
 			local hold = heldToy:WaitForChild("HoldPart", 2)
 			local holdFn = hold and hold:WaitForChild("HoldItemRemoteFunction", 2)
 			local rc = hold and hold:FindFirstChild("RigidConstraint")
-			-- すでに手に持っていなければ持つ
 			local held = rc and rc.Attachment1 and rc.Attachment1:IsDescendantOf(c)
-			if holdFn and not held then
-				pcall(function()
-					holdFn:InvokeServer(heldToy, c)
-				end)
-			end
+			if holdFn and not held then pcall(function() holdFn:InvokeServer(heldToy, c) end) end
 		end
 	end
 
 	task.spawn(function()
 		while alive do
 			task.wait(0.3)
-			if S.HoldItemOn then
-				pcall(holdOnce)
-			elseif heldToy then
-				destroyToy(heldToy)
-				heldToy = nil
-			end
+			if S.HoldItemOn then pcall(holdOnce)
+			elseif heldToy then destroyToy(heldToy); heldToy = nil end
 		end
-		if heldToy then
-			destroyToy(heldToy)
-		end
+		if heldToy then destroyToy(heldToy) end
 	end)
 
 	local function destroyAllMyToys()
 		local folder = workspace:FindFirstChild(lp.Name .. "SpawnedInToys")
 		local n = 0
 		if folder then
-			for _, t in ipairs(folder:GetChildren()) do
-				destroyToy(t)
-				n += 1
-			end
+			for _, t in ipairs(folder:GetChildren()) do destroyToy(t); n += 1 end
 		end
 		heldToy = nil
 		notify("トイを " .. n .. " 個削除しました")
 	end
 
-	------------------------------------------------------------------ Anti Invis
+	-- Anti Invis
 	task.spawn(function()
 		while alive do
 			task.wait(0.1)
 			if S.AntiInvis then
-				for _, plr in ipairs(Players:GetPlayers()) do
+				for _, plr in ipairs(Players_:GetPlayers()) do
 					if plr ~= lp then
 						local c, root, hum = char(plr)
-						if root then
-							root.Massless = false
-						end
+						if root then root.Massless = false end
 						if hum and hum.Sit and hum.SeatPart then
 							local w = hum.SeatPart:FindFirstChild("SeatWeld")
-							if w and not w.Enabled then
-								w.Enabled = true
-							end
+							if w and not w.Enabled then w.Enabled = true end
 						end
 					end
 				end
@@ -1807,17 +1625,15 @@ task.spawn(function()
 		end
 	end)
 
-	------------------------------------------------------------------ Anti-Fling (Objects Noclip)
+	-- Anti-Fling
 	local function resetGroups()
 		local c = lp.Character
-		if not c then
-			return
-		end
+		if not c then return end
 		local owned = lp:FindFirstChild("InOwnedPlot")
 		local group = (owned and owned.Value) and "PlotPlayers" or "Players"
 		for _, p in ipairs(c:GetDescendants()) do
 			if p:IsA("BasePart") then
-				pcall(PhysicsService.SetPartCollisionGroup, PhysicsService, p, group)
+				pcall(PhysicsService_.SetPartCollisionGroup, PhysicsService_, p, group)
 			end
 		end
 	end
@@ -1829,7 +1645,7 @@ task.spawn(function()
 				if c then
 					for _, p in ipairs(c:GetDescendants()) do
 						if p:IsA("BasePart") then
-							pcall(PhysicsService.SetPartCollisionGroup, PhysicsService, p, "PlotPlayers")
+							pcall(PhysicsService_.SetPartCollisionGroup, PhysicsService_, p, "PlotPlayers")
 						end
 					end
 				end
@@ -1837,74 +1653,159 @@ task.spawn(function()
 		end
 	end)
 
-
-	------------------------------------------------------------------ UI (Antisタブ内のボタン)
-	local ON_COLOR = Color3.fromRGB(40, 140, 255)
-	local btnOrder = 1
-	local function nextOrder()
-		btnOrder += 1
-		return btnOrder
+	----------------------------------------------------------------
+	-- ★追加: Anti Kill (Burger) ── 別スクリプトを統合。ボタンONで起動 / OFFで停止
+	----------------------------------------------------------------
+	local AntiKillConn
+	local function stopAntiKillBurger()
+		if AntiKillConn then
+			AntiKillConn:Disconnect()
+			AntiKillConn = nil
+		end
 	end
 
-	local setters = {}
+	local function startAntiKillBurger()
+		stopAntiKillBurger()
 
-	local function T(key, label, onChange, default)
-		local b = createButton(antisPage, label .. ": OFF", nextOrder())
-		local function set(v, silent)
-			S[key] = v and true or false
-			b.BackgroundColor3 = S[key] and ON_COLOR or BG_COLOR
-			b.BackgroundTransparency = S[key] and 0.2 or BG_TRANSPARENCY
-			b.Text = label .. ": " .. (S[key] and "ON" or "OFF")
-			if onChange and not silent then
-				local ok, err = pcall(onChange, S[key])
-				if not ok then
-					notify(label .. " エラー: " .. tostring(err))
+		local ToyName = "FoodHamburger"
+		local toysFolderName = lp.Name .. "SpawnedInToys"
+		local Zero = Vector3.new(0, 0, 0)
+		local DropOffset = CFrame.new(0, 2000, 0)
+
+		local burger, holdPart, holdRemote, dropRemote = nil, nil, nil, nil
+		local lastSpawnTime = 0
+		local SPAWN_COOLDOWN = 0.1
+		local BURST_PER_FRAME = 1
+
+		local function getCharAndRoot()
+			local c = lp.Character
+			if not c or not c.Parent then return nil, nil end
+			local h = c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso")
+			if not h or not h.Parent then return nil, nil end
+			return c, h
+		end
+
+		local function clearBurger()
+			burger, holdPart, holdRemote, dropRemote = nil, nil, nil, nil
+		end
+
+		local function refreshBurger()
+			local toysFolder = Workspace:FindFirstChild(toysFolderName)
+			if not toysFolder then clearBurger(); return end
+			local b = toysFolder:FindFirstChild(ToyName)
+			if not b or not b.Parent then clearBurger(); return end
+			burger = b
+			holdPart = b:FindFirstChild("HoldPart")
+			if not holdPart or not holdPart.Parent then clearBurger(); return end
+			holdRemote = holdPart:FindFirstChild("HoldItemRemoteFunction")
+			dropRemote = holdPart:FindFirstChild("DropItemRemoteFunction")
+			if not holdRemote or not dropRemote then clearBurger() end
+		end
+
+		local function spawnBurger(hrp)
+			local now = os.clock()
+			if now - lastSpawnTime < SPAWN_COOLDOWN then return end
+			lastSpawnTime = now
+			local spawnRemote = getToyRemote()
+			if not spawnRemote then return end
+			task.spawn(function()
+				pcall(function() spawnRemote:InvokeServer(ToyName, hrp.CFrame * CFrame.new(0, 5, 0), Zero) end)
+			end)
+		end
+
+		AntiKillConn = RunService_.Heartbeat:Connect(function()
+			if not S.AntiKillBurger or not alive then
+				stopAntiKillBurger()
+				return
+			end
+
+			local c, hrp = getCharAndRoot()
+			if not c or not hrp then return end
+
+			if not burger or not burger.Parent or not holdPart or not holdPart.Parent or not holdRemote or not dropRemote then
+				refreshBurger()
+				if not burger or not burger.Parent or not holdPart or not holdPart.Parent or not holdRemote or not dropRemote then
+					spawnBurger(hrp)
+					return
 				end
 			end
-		end
-		b.MouseButton1Click:Connect(function()
-			set(not S[key])
+
+			local holdingValue = holdPart:FindFirstChild("HoldingPlayer")
+			local holdingPlayer = holdingValue and holdingValue.Value
+
+			if holdingPlayer and holdingPlayer ~= lp then
+				local b0, dr = burger, dropRemote
+				task.spawn(function()
+					pcall(function() dr:InvokeServer(b0, hrp.CFrame * DropOffset, Zero) end)
+					pcall(function() b0:Destroy() end)
+				end)
+				clearBurger()
+				spawnBurger(hrp)
+				return
+			end
+
+			local b = burger
+			local hrpCF = hrp.CFrame
+			for _ = 1, BURST_PER_FRAME do
+				if not S.AntiKillBurger then break end
+				if not b or not b.Parent or not holdPart or not holdPart.Parent or not holdRemote or not dropRemote then
+					clearBurger()
+					break
+				end
+				local hr, dr = holdRemote, dropRemote
+				task.spawn(function() pcall(function() hr:InvokeServer(b, c) end) end)
+				task.spawn(function() pcall(function() dr:InvokeServer(b, hrpCF * DropOffset, Zero) end) end)
+			end
 		end)
+	end
+
+	-- UI (Antis タブ内ボタン)
+	local btnOrder = 1
+	local function nextOrder() btnOrder += 1; return btnOrder end
+	local setters = {}
+
+	local function T(key, lblText, onChange, default)
+		local b = createButton(antisPage, lblText .. ": OFF", nextOrder())
+		local function set(v, silent)
+			S[key] = v and true or false
+			setBtnVisual(b, S[key])
+			b.Text = lblText .. ": " .. (S[key] and "ON" or "OFF")
+			if onChange and not silent then
+				local ok, err = pcall(onChange, S[key])
+				if not ok then notify(lblText .. " エラー: " .. tostring(err)) end
+			end
+		end
+		b.MouseButton1Click:Connect(function() set(not S[key]) end)
 		set(default or false, true)
 		setters[key] = set
 	end
 
-	-- 押すたびに種類が切り替わるボタン
-	local function addCycle(key, label, options)
+	local function addCycle(key, lblText, options)
 		local b = createButton(antisPage, "", nextOrder())
 		local i = 1
-		for n, o in ipairs(options) do
-			if o == S[key] then
-				i = n
-			end
-		end
+		for n, o in ipairs(options) do if o == S[key] then i = n end end
 		local function refresh()
 			S[key] = options[i]
-			b.Text = label .. ": " .. options[i]
+			b.Text = lblText .. ": " .. options[i]
 		end
-		b.MouseButton1Click:Connect(function()
-			i = i % #options + 1
-			refresh()
-		end)
+		b.MouseButton1Click:Connect(function() i = i % #options + 1; refresh() end)
 		refresh()
 	end
 
-	local function addAction(label, fn)
-		local b = createButton(antisPage, label, nextOrder())
+	local function addAction(lblText, fn)
+		local b = createButton(antisPage, lblText, nextOrder())
 		b.MouseButton1Click:Connect(function()
 			local ok, err = pcall(fn)
-			if not ok then
-				notify(label .. " エラー: " .. tostring(err))
-			end
+			if not ok then notify(lblText .. " エラー: " .. tostring(err)) end
 		end)
 	end
 
-	T("AntiGrab", "Anti Grab", function(v)
-		if v then
-			runAntiGrab()
-		end
-	end)
+	T("AntiGrab", "Anti Grab", function(v) if v then runAntiGrab() end end)
 	addCycle("AGType", "Grab Type", { "Normal", "Anti-Kill", "No Ragdoll" })
+	-- ★追加: ボタンONで Anti Kill (Burger) スクリプト起動
+	T("AntiKillBurger", "Anti Kill (Burger)", function(v)
+		if v then startAntiKillBurger() else stopAntiKillBurger() end
+	end)
 	T("AntiBlobman", "Anti Blobman")
 	T("AntiNetOwner", "Anti Network Ownership")
 	T("AntiExplosion", "Anti Explosion")
@@ -1914,24 +1815,18 @@ task.spawn(function()
 	T("AntiSnowball", "Anti Snowball", function(v)
 		if not v then
 			local c = char()
-			if c then
-				toggleCollisions(c, true)
-			end
+			if c then toggleCollisions(c, true) end
 		end
 	end)
 	T("AntiBanana", "Anti Banana (足が消える)")
 	T("AntiKick2", "Anti Kick 2 [Break PCLD]")
-	T("AntiPaint", "Anti Paint", function()
-		S_PaintRefresh()
-	end)
+	T("AntiPaint", "Anti Paint", function() S_PaintRefresh() end)
 	T("AntiPoison", "Anti Poison", applyPoison)
 	T("AntiLag", "Anti Lag", applyAntiLag)
 	T("AutoAntiLag", "Auto Anti Lag", nil, true)
 	T("AntiInvis", "Anti Invis")
 	T("AntiFling", "Anti-Fling (Noclip)", function(v)
-		if not v then
-			task.delay(0.15, resetGroups)
-		end
+		if not v then task.delay(0.15, resetGroups) end
 	end)
 
 	addCycle("HoldItem", "Item", { "FoodHamburger", "FoodPizzaPepperoni", "FoodPizzaCheese", "FoodHotdog", "FoodDonut", "FoodFrenchFries", "FoodBanana", "FoodCoconut", "FoodSodaCan", "FoodBread", "FoodCakePink", "FoodBroccoli", "FoodMeatStick", "FoodMayonnaise", "FoodDippyEgg" })
@@ -1943,9 +1838,7 @@ task.spawn(function()
 			lp.CameraMinZoomDistance = 0.5
 			task.spawn(function()
 				while alive and S.ThirdPerson do
-					if lp.CameraMode ~= Enum.CameraMode.Classic then
-						lp.CameraMode = Enum.CameraMode.Classic
-					end
+					if lp.CameraMode ~= Enum.CameraMode.Classic then lp.CameraMode = Enum.CameraMode.Classic end
 					if (camera.CFrame.Position - camera.Focus.Position).Magnitude < 5 then
 						lp.CameraMinZoomDistance = 12
 						lp.CameraMaxZoomDistance = 128
@@ -1960,61 +1853,40 @@ task.spawn(function()
 	addAction("Destroy My Toys", destroyAllMyToys)
 	addAction("All OFF", function()
 		for key, set in pairs(setters) do
-			if S[key] and key ~= "AutoAntiLag" then
-				set(false)
-			end
+			if S[key] and key ~= "AutoAntiLag" then set(false) end
 		end
 	end)
 
 	setToggleUI = function(key, v)
-		if setters[key] then
-			setters[key](v)
-		end
+		if setters[key] then setters[key](v) end
 	end
 
 	S.AntiLagSens = 3
 
-	------------------------------------------------------------------ 終了処理(再実行時に古いループを止める)
 	local function unload()
 		alive = false
-		for k in pairs(S) do
-			if type(S[k]) == "boolean" then
-				S[k] = false
-			end
-		end
+		for k in pairs(S) do if type(S[k]) == "boolean" then S[k] = false end end
+		pcall(stopAntiKillBurger)
 		pcall(applyPoison, false)
 		pcall(applyAntiLag, false)
 		pcall(S_PaintRefresh)
-		for _, f in ipairs(cleanups) do
-			pcall(f)
-		end
-		for _, c in ipairs(conns) do
-			pcall(function()
-				c:Disconnect()
-			end)
-		end
+		for _, f in ipairs(cleanups) do pcall(f) end
+		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 		pcall(resetGroups)
-		pcall(function()
-			safePart:Destroy()
-		end)
+		pcall(function() safePart:Destroy() end)
 	end
 
-	if getgenv then
-		getgenv().__AntisStandalone = unload
-	end
+	if getgenv then getgenv().__AntisStandalone = unload end
 end)
 
-
----------------------------------------------------------
--- TAB 4: Lag
----------------------------------------------------------
-local lagTab = createTab("Lag", 4)
-local GrabEvents = ReplicatedStorage:WaitForChild("GrabEvents")
-local createLineRemote = GrabEvents:WaitForChild("CreateGrabLine")
-
+----------------------------------------------------------------
+-- TAB: Lag
+----------------------------------------------------------------
+local lagTab, lagPage = createTab("Lag", 4, "✺")
 local lagMultiplier = 10
 local running = false
 local lagTask = nil
+local createLineRemote = GrabEvents:WaitForChild("CreateGrabLine")
 
 local function StartLag()
 	if running then return end
@@ -2023,7 +1895,7 @@ local function StartLag()
 		while running do
 			local spawnLocation = Workspace:FindFirstChild("SpawnLocation")
 				or Workspace:FindFirstChild("Spawn")
-				or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"))
+				or (player.Character and player.Character:FindFirstChild("HumanoidRootPart"))
 			if spawnLocation then
 				for _ = 1, lagMultiplier do
 					createLineRemote:FireServer(spawnLocation, CFrame.new(
@@ -2035,59 +1907,40 @@ local function StartLag()
 		end
 	end)
 end
+local function StopLag() running = false; if lagTask then pcall(task.cancel, lagTask); lagTask = nil end end
 
-local function StopLag()
-	running = false
-	if lagTask then
-		pcall(task.cancel, lagTask)
-		lagTask = nil
-	end
-end
-
-local lagStatus = createLabel(lagTab.page, "Status: OFF | Multiplier: 10", 1)
-
-createLabel(lagTab.page, "Lag Multiplier (1-10)", 2)
-local lagMultiplierBox = createNumberBox(lagTab.page, "e.g. 10", 3)
-
-createButton(lagTab.page, "Set Lag Multiplier", 4, function()
+local lagStatus = createLabel(lagPage, "Status: OFF | Multiplier: 10", 1)
+createLabel(lagPage, "Lag Multiplier (1-10)", 2)
+local lagMultiplierBox = createNumberBox(lagPage, "e.g. 10", 3)
+createButton(lagPage, "Set Lag Multiplier", 4, function()
 	local num = tonumber(lagMultiplierBox.Text)
-	if not num or num ~= num or num < 1 then
-		lagStatus.Text = "Invalid multiplier value!"
-		return
-	end
+	if not num or num ~= num or num < 1 then lagStatus.Text = "Invalid multiplier value!"; return end
 	lagMultiplier = math.clamp(math.floor(num), 1, 10)
-	lagStatus.Text = string.format("Status: %s | Multiplier: %d",
-		running and "ON" or "OFF", lagMultiplier)
+	lagStatus.Text = string.format("Status: %s | Multiplier: %d", running and "ON" or "OFF", lagMultiplier)
 end)
 
 local lagToggleBtn
-lagToggleBtn = createButton(lagTab.page, "Toggle Lag (OFF)", 5, function()
-	if running then
-		StopLag()
+lagToggleBtn = createButton(lagPage, "Toggle Lag (OFF)", 5, function()
+	if running then StopLag()
 	else
 		local ok, err = pcall(StartLag)
-		if not ok then
-			lagStatus.Text = "Error: " .. tostring(err)
-			return
-		end
+		if not ok then lagStatus.Text = "Error: " .. tostring(err); return end
 	end
 	lagToggleBtn.Text = string.format("Toggle Lag (%s)", running and "ON" or "OFF")
-	lagStatus.Text = string.format("Status: %s | Multiplier: %d",
-		running and "ON" or "OFF", lagMultiplier)
+	setBtnVisual(lagToggleBtn, running)
+	lagStatus.Text = string.format("Status: %s | Multiplier: %d", running and "ON" or "OFF", lagMultiplier)
 end)
 
----------------------------------------------------------
--- TAB 5: Kick（プレイヤー選択 + 完全Kick）
----------------------------------------------------------
-local kickTab = createTab("Kick", 5)
+----------------------------------------------------------------
+-- TAB: Kick
+----------------------------------------------------------------
+local kickTab, kickPage = createTab("Kick", 5, "✋")
 
 local TARGET_NAME = nil
 local lagMultiplierKick = 10
 local HEIGHT_ABOVE = 21
-
 local ENABLE_LAG = false
 local ENABLE_KICK = false
-
 local aa6 = false
 local aa9 = 25
 local aa10 = ReplicatedStorage:WaitForChild("MenuToys"):WaitForChild("SpawnToyRemoteFunction")
@@ -2097,7 +1950,6 @@ local aa14 = { aa15 = { nil } }
 local aa16 = {}
 local aa17 = false
 local aa72List = { nil }
-
 local kickTask = nil
 local kickLagTask = nil
 local createLineRemoteKick = GrabEvents:FindFirstChild("CreateGrabLine")
@@ -2138,19 +1990,19 @@ local function aa37(aa38, aa39)
 end
 
 local function aa40(aa41, offsetIndex)
-	local aa42 = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+	local aa42 = player.Character or player.CharacterAdded:Wait()
 	local aa43 = aa42:WaitForChild("HumanoidRootPart")
 	local waitCount = 0
-	while (LocalPlayer.InPlot.Value and not LocalPlayer.InOwnedPlot.Value) and waitCount < 50 do
-		task.wait(0.1); waitCount = waitCount + 1
+	while (player.InPlot.Value and not player.InOwnedPlot.Value) and waitCount < 50 do
+		task.wait(0.1); waitCount += 1
 	end
 	waitCount = 0
-	while not LocalPlayer.CanSpawnToy.Value and waitCount < 50 do
-		task.wait(0.1); waitCount = waitCount + 1
+	while not player.CanSpawnToy.Value and waitCount < 50 do
+		task.wait(0.1); waitCount += 1
 	end
 	local offset = Vector3.new((offsetIndex or 0) * 5, 0, 0)
 	local aa44 = aa43.CFrame * CFrame.new(0, 14, 20) + offset
-	local aa45 = workspace:FindFirstChild(LocalPlayer.Name.."SpawnedInToys")
+	local aa45 = workspace:FindFirstChild(player.Name .. "SpawnedInToys")
 	if not aa45 then
 		aa45 = workspace:FindFirstChild("PlotItems")
 		if aa45 then aa45 = aa45:FindFirstChild("Plot1") end
@@ -2181,7 +2033,7 @@ local function aa50(offsetIndex)
 		if not aa12.aa13 then aa51:Destroy(); aa17 = false; return nil end
 		aa35(aa52); task.wait()
 		if aa37(aa52, "PartOwner") then break end
-		retryCount = retryCount + 1
+		retryCount += 1
 	end
 	if not aa37(aa52, "PartOwner") then aa51:Destroy(); aa17 = false; return nil end
 	for _, aa54 in pairs(aa51:GetDescendants()) do
@@ -2199,6 +2051,9 @@ local function aa50(offsetIndex)
 	return aa51
 end
 
+-- lagOnlyBtn を先に宣言（startLagSpamKick などから参照されるため）
+local lagOnlyBtn
+
 local function startLagSpamKick()
 	if kickLagTask then return end
 	if not createLineRemoteKick then return end
@@ -2207,7 +2062,7 @@ local function startLagSpamKick()
 		while ENABLE_LAG do
 			local spawnLocation = Workspace:FindFirstChild("SpawnLocation")
 				or Workspace:FindFirstChild("Spawn")
-				or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart"))
+				or (player.Character and player.Character:FindFirstChild("HumanoidRootPart"))
 			if spawnLocation then
 				for _ = 1, lagMultiplierKick do
 					createLineRemoteKick:FireServer(spawnLocation, CFrame.new(
@@ -2219,254 +2074,133 @@ local function startLagSpamKick()
 		end
 	end)
 end
-
 local function stopLagSpamKick()
 	ENABLE_LAG = false
-	if kickLagTask then
-		pcall(task.cancel, kickLagTask)
-		kickLagTask = nil
-	end
+	if kickLagTask then pcall(task.cancel, kickLagTask); kickLagTask = nil end
 end
 
-local kickStatus = createLabel(kickTab.page, "Status: OFF | Target: (none) | Lag: OFF", 1)
+local kickStatus = createLabel(kickPage, "Status: OFF | Target: (none) | Lag: OFF", 1)
+createLabel(kickPage, "Select Player", 2)
 
-createLabel(kickTab.page, "Select Player", 2)
+local playerListFrame = make("ScrollingFrame", {
+	Size = UDim2.new(1, 0, 0, 110), BackgroundColor3 = PANEL, BackgroundTransparency = 0.15,
+	BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = 3, ZIndex = 3,
+}, kickPage)
+round(playerListFrame, 5); stroke(playerListFrame)
+make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3)}, playerListFrame)
+make("UIPadding", {PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4)}, playerListFrame)
 
-local playerListFrame = Instance.new("ScrollingFrame")
-playerListFrame.Size = UDim2.new(1, 0, 0, 120)
-playerListFrame.BackgroundColor3 = BG_COLOR
-playerListFrame.BackgroundTransparency = BG_TRANSPARENCY
-playerListFrame.BorderSizePixel = 0
-playerListFrame.ScrollBarThickness = 4
-playerListFrame.ScrollBarImageColor3 = BORDER_COLOR
-playerListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-playerListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-playerListFrame.LayoutOrder = 3
-playerListFrame.Parent = kickTab.page
-table.insert(updateBorderColorFuncs, function(c) playerListFrame.ScrollBarImageColor3 = c end)
+local selectedLabel = createLabel(kickPage, "Selected: (none)", 4)
 
-local playerListStroke = Instance.new("UIStroke")
-playerListStroke.Color = BORDER_COLOR
-playerListStroke.Thickness = 1
-playerListStroke.Transparency = 0.5
-playerListStroke.Parent = playerListFrame
-table.insert(updateBorderColorFuncs, function(c) playerListStroke.Color = c end)
+local function createPlayerRow(plr, order)
+	local row = make("TextButton", {
+		Name = "Row_" .. plr.Name, Size = UDim2.new(1, 0, 0, 30),
+		BackgroundColor3 = PANEL, BackgroundTransparency = 0.15, BorderSizePixel = 0,
+		Text = "", LayoutOrder = order, AutoButtonColor = false, ZIndex = 3,
+	}, playerListFrame)
+	round(row, 4); stroke(row, LINE, 1)
 
-local playerListCorner = Instance.new("UICorner")
-playerListCorner.CornerRadius = UDim.new(0, 4)
-playerListCorner.Parent = playerListFrame
+	local rowAvatar = make("ImageLabel", {
+		Size = UDim2.new(0, 22, 0, 22), Position = UDim2.new(0, 4, 0.5, -11),
+		BackgroundColor3 = PANEL, BackgroundTransparency = 0.15,
+	}, row)
+	round(rowAvatar, 11); stroke(rowAvatar, LINE, 1)
 
-local playerListLayout = Instance.new("UIListLayout")
-playerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-playerListLayout.Padding = UDim.new(0, 4)
-playerListLayout.Parent = playerListFrame
-
-local playerListPad = Instance.new("UIPadding")
-playerListPad.PaddingTop = UDim.new(0, 4)
-playerListPad.PaddingBottom = UDim.new(0, 4)
-playerListPad.PaddingLeft = UDim.new(0, 4)
-playerListPad.PaddingRight = UDim.new(0, 4)
-playerListPad.Parent = playerListFrame
-
-local selectedLabel = createLabel(kickTab.page, "Selected: (none)", 4)
-
-local function createPlayerRow(player, order)
-	local row = Instance.new("TextButton")
-	row.Name = "Row_" .. player.Name
-	row.Size = UDim2.new(1, 0, 0, 32)
-	row.BackgroundColor3 = PANEL_COLOR
-	row.BackgroundTransparency = BG_TRANSPARENCY
-	row.BorderSizePixel = 0
-	row.Text = ""
-	row.LayoutOrder = order
-	row.Parent = playerListFrame
-
-	local rowStroke = Instance.new("UIStroke")
-	rowStroke.Color = BORDER_COLOR
-	rowStroke.Thickness = 1
-	rowStroke.Transparency = 0.5
-	rowStroke.Parent = row
-	table.insert(updateBorderColorFuncs, function(c) rowStroke.Color = c end)
-
-	local rowCorner = Instance.new("UICorner")
-	rowCorner.CornerRadius = UDim.new(0, 4)
-	rowCorner.Parent = row
-
-	local rowAvatar = Instance.new("ImageLabel")
-	rowAvatar.Size = UDim2.new(0, 24, 0, 24)
-	rowAvatar.Position = UDim2.new(0, 4, 0.5, -12)
-	rowAvatar.BackgroundColor3 = BG_COLOR
-	rowAvatar.BackgroundTransparency = BG_TRANSPARENCY
-	rowAvatar.Parent = row
-
-	local rowAvatarCorner = Instance.new("UICorner")
-	rowAvatarCorner.CornerRadius = UDim.new(1, 0)
-	rowAvatarCorner.Parent = rowAvatar
-
-	local rowAvatarStroke = Instance.new("UIStroke")
-	rowAvatarStroke.Color = BORDER_COLOR
-	rowAvatarStroke.Thickness = 1
-	rowAvatarStroke.Parent = rowAvatar
-	table.insert(updateBorderColorFuncs, function(c) rowAvatarStroke.Color = c end)
-
-	local rowName = Instance.new("TextLabel")
-	rowName.Size = UDim2.new(1, -60, 0, 14)
-	rowName.Position = UDim2.new(0, 32, 0, 2)
-	rowName.BackgroundTransparency = 1
-	rowName.Text = string.format("%s (@%s)", player.DisplayName, player.Name)
-	rowName.TextColor3 = TEXT_COLOR
-	rowName.TextSize = 11
-	rowName.Font = Enum.Font.GothamBlack
-	rowName.TextXAlignment = Enum.TextXAlignment.Left
+	local rowName = label(row, string.format("%s (@%s)", plr.DisplayName, plr.Name), 9, WHITE, Enum.Font.GothamBold,
+		UDim2.new(0, 30, 0, 2), UDim2.new(1, -34, 0, 12))
 	rowName.TextTruncate = Enum.TextTruncate.AtEnd
-	rowName.Parent = row
-	table.insert(updateTextColorFuncs, function(c) rowName.TextColor3 = c end)
 
-	local rowId = Instance.new("TextLabel")
-	rowId.Size = UDim2.new(1, -60, 0, 14)
-	rowId.Position = UDim2.new(0, 32, 0, 16)
-	rowId.BackgroundTransparency = 1
-	rowId.Text = "ID: " .. tostring(player.UserId)
-	rowId.TextColor3 = Color3.fromRGB(160, 160, 160)
-	rowId.TextSize = 10
-	rowId.Font = Enum.Font.GothamBold
-	rowId.TextXAlignment = Enum.TextXAlignment.Left
-	rowId.TextTruncate = Enum.TextTruncate.AtEnd
-	rowId.Parent = row
+	local rowId = label(row, "ID: " .. tostring(plr.UserId), 8, GRAY, Enum.Font.GothamBold,
+		UDim2.new(0, 30, 0, 15), UDim2.new(1, -34, 0, 12))
 
 	task.spawn(function()
-		local content, isReady = Players:GetUserThumbnailAsync(
-			player.UserId,
-			Enum.ThumbnailType.HeadShot,
-			Enum.ThumbnailSize.Size100x100
-		)
-		if isReady and row.Parent then
-			rowAvatar.Image = content
-		end
+		local ok, content, isReady = pcall(function()
+			return Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+		end)
+		if ok and isReady and row.Parent then rowAvatar.Image = content end
 	end)
 
 	row.MouseButton1Click:Connect(function()
-		TARGET_NAME = player.Name
-		aa14.aa15[1] = player.Name
-		rowStroke.Transparency = 0
-		row.BackgroundTransparency = 0
-		selectedLabel.Text = string.format("Selected: %s (@%s) [ID: %d]",
-			player.DisplayName, player.Name, player.UserId)
+		TARGET_NAME = plr.Name
+		aa14.aa15[1] = plr.Name
+		selectedLabel.Text = string.format("Selected: %s (@%s) [ID: %d]", plr.DisplayName, plr.Name, plr.UserId)
 		kickStatus.Text = string.format("Status: %s | Target: %s | Lag: %s",
 			ENABLE_KICK and "ON" or "OFF", TARGET_NAME, ENABLE_LAG and "ON" or "OFF")
 	end)
-
 	return row
 end
 
 local function refreshPlayerList()
 	for _, child in ipairs(playerListFrame:GetChildren()) do
-		if child:IsA("TextButton") and child.Name:sub(1, 4) == "Row_" then
-			child:Destroy()
-		end
+		if child:IsA("TextButton") and child.Name:sub(1, 4) == "Row_" then child:Destroy() end
 	end
 	local order = 0
-	for _, player in ipairs(Players:GetPlayers()) do
-		order = order + 1
-		createPlayerRow(player, order)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		order += 1
+		createPlayerRow(plr, order)
 	end
 end
 
 refreshPlayerList()
 Players.PlayerAdded:Connect(function() refreshPlayerList() end)
-Players.PlayerRemoving:Connect(function()
-	task.wait(0.1)
-	refreshPlayerList()
-end)
+Players.PlayerRemoving:Connect(function() task.wait(0.1); refreshPlayerList() end)
 
-createButton(kickTab.page, "Refresh Player List", 5, function()
-	refreshPlayerList()
-end)
-
-createLabel(kickTab.page, "Lag Multiplier (1-10)", 6)
-local kickLagBox = createNumberBox(kickTab.page, "e.g. 10", 7)
-
-createButton(kickTab.page, "Set Lag Multiplier", 8, function()
+createButton(kickPage, "Refresh Player List", 5, function() refreshPlayerList() end)
+createLabel(kickPage, "Lag Multiplier (1-10)", 6)
+local kickLagBox = createNumberBox(kickPage, "e.g. 10", 7)
+createButton(kickPage, "Set Lag Multiplier", 8, function()
 	local num = tonumber(kickLagBox.Text)
-	if not num or num ~= num or num < 1 then
-		kickStatus.Text = "Invalid multiplier value!"
-		return
-	end
+	if not num or num ~= num or num < 1 then kickStatus.Text = "Invalid multiplier value!"; return end
 	lagMultiplierKick = math.clamp(math.floor(num), 1, 10)
 	kickStatus.Text = string.format("Status: %s | Target: %s | Lag: %s (x%d)",
-		ENABLE_KICK and "ON" or "OFF", TARGET_NAME or "(none)",
-		ENABLE_LAG and "ON" or "OFF", lagMultiplierKick)
+		ENABLE_KICK and "ON" or "OFF", TARGET_NAME or "(none)", ENABLE_LAG and "ON" or "OFF", lagMultiplierKick)
 end)
 
-local lagOnlyBtn
-lagOnlyBtn = createButton(kickTab.page, "Toggle Lag Only (OFF)", 9, function()
+lagOnlyBtn = createButton(kickPage, "Toggle Lag Only (OFF)", 9, function()
 	if ENABLE_LAG then
-		stopLagSpamKick()
-		lagOnlyBtn.Text = "Toggle Lag Only (OFF)"
+		stopLagSpamKick(); lagOnlyBtn.Text = "Toggle Lag Only (OFF)"
 	else
-		startLagSpamKick()
-		lagOnlyBtn.Text = "Toggle Lag Only (ON)"
+		startLagSpamKick(); lagOnlyBtn.Text = "Toggle Lag Only (ON)"
 	end
+	setBtnVisual(lagOnlyBtn, ENABLE_LAG)
 	kickStatus.Text = string.format("Status: %s | Target: %s | Lag: %s",
 		ENABLE_KICK and "ON" or "OFF", TARGET_NAME or "(none)", ENABLE_LAG and "ON" or "OFF")
 end)
 
 local kickToggleBtn
-kickToggleBtn = createButton(kickTab.page, "Toggle Kick (OFF)", 10, function()
+kickToggleBtn = createButton(kickPage, "Toggle Kick (OFF)", 10, function()
 	if ENABLE_KICK then
-		ENABLE_KICK = false
-		aa6 = false
-		aa12.aa13 = false
-
-		if kickTask then
-			pcall(task.cancel, kickTask)
-			kickTask = nil
-		end
-
+		ENABLE_KICK = false; aa6 = false; aa12.aa13 = false
+		if kickTask then pcall(task.cancel, kickTask); kickTask = nil end
 		if TARGET_NAME and TARGET_NAME ~= "" then
 			local target = aa21(TARGET_NAME)
 			if target and target.Character then
 				local hrp = target.Character:FindFirstChild("HumanoidRootPart")
-				if hrp and hrp:FindFirstChild("ControlBP") then
-					hrp.ControlBP:Destroy()
-				end
+				if hrp and hrp:FindFirstChild("ControlBP") then hrp.ControlBP:Destroy() end
 			end
 		end
-
-		if aa16["aa73"] then
-			pcall(function() aa16["aa73"]:Disconnect() end)
-			aa16["aa73"] = nil
-		end
-
+		if aa16["aa73"] then pcall(function() aa16["aa73"]:Disconnect() end); aa16["aa73"] = nil end
 		if aa72List[1] and aa72List[1]:IsDescendantOf(workspace) then
-			pcall(function() aa72List[1]:Destroy() end)
-			aa72List[1] = nil
+			pcall(function() aa72List[1]:Destroy() end); aa72List[1] = nil
 		end
-
 		kickToggleBtn.Text = "Toggle Kick (OFF)"
+		setBtnVisual(kickToggleBtn, false)
 		kickStatus.Text = string.format("Status: OFF | Target: %s | Lag: %s",
 			TARGET_NAME or "(none)", ENABLE_LAG and "ON" or "OFF")
 	else
-		if not TARGET_NAME or TARGET_NAME == "" then
-			kickStatus.Text = "Select a player first!"
-			return
-		end
-
-		ENABLE_KICK = true
-		aa6 = true
-		aa12.aa13 = true
-
+		if not TARGET_NAME or TARGET_NAME == "" then kickStatus.Text = "Select a player first!"; return end
+		ENABLE_KICK = true; aa6 = true; aa12.aa13 = true
 		if not ENABLE_LAG then
-			startLagSpamKick()
-			lagOnlyBtn.Text = "Toggle Lag Only (ON)"
+			startLagSpamKick(); lagOnlyBtn.Text = "Toggle Lag Only (ON)"
+			setBtnVisual(lagOnlyBtn, true)
 		end
-
 		kickTask = task.spawn(function()
 			while aa6 do
 				local targetDisplay = TARGET_NAME
 				if targetDisplay and targetDisplay ~= "" then
 					local target = aa21(targetDisplay)
-					local myChar = LocalPlayer.Character
+					local myChar = player.Character
 					local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
 					if target and myHrp then
 						local tChar = target.Character
@@ -2495,7 +2229,6 @@ kickToggleBtn = createButton(kickTab.page, "Toggle Kick (OFF)", 10, function()
 				task.wait()
 			end
 		end)
-
 		aa16["aa73"] = RunService.RenderStepped:Connect(function()
 			if not aa12.aa13 then return end
 			local targetName = aa14.aa15[1]
@@ -2508,12 +2241,8 @@ kickToggleBtn = createButton(kickTab.page, "Toggle Kick (OFF)", 10, function()
 			if pallet and pallet:IsDescendantOf(workspace) then
 				local soundPart = pallet:FindFirstChild("SoundPart")
 				if soundPart then
-					if not aa37(soundPart, "PartOwner") then
-						pallet:Destroy(); aa72List[1] = nil
-					end
-				else
-					pallet:Destroy(); aa72List[1] = nil
-				end
+					if not aa37(soundPart, "PartOwner") then pallet:Destroy(); aa72List[1] = nil end
+				else pallet:Destroy(); aa72List[1] = nil end
 			end
 			if not aa17 and (not aa72List[1] or not aa72List[1]:IsDescendantOf(workspace)) then
 				aa72List[1] = aa50(1)
@@ -2536,18 +2265,18 @@ kickToggleBtn = createButton(kickTab.page, "Toggle Kick (OFF)", 10, function()
 				end
 			end
 		end)
-
 		kickToggleBtn.Text = "Toggle Kick (ON)"
+		setBtnVisual(kickToggleBtn, true)
 		kickStatus.Text = string.format("Status: ON | Target: %s | Lag: %s",
 			TARGET_NAME, ENABLE_LAG and "ON" or "OFF")
 	end
 end)
 
----------------------------------------------------------
--- TAB 6: Destroy（地面破壊）
----------------------------------------------------------
-local destroyTab = createTab("Destroy", 6)
-local destroyStatus = createLabel(destroyTab.page, "Status: Idle", 1)
+----------------------------------------------------------------
+-- TAB: Destroy
+----------------------------------------------------------------
+local destroyTab, destroyPage = createTab("Destroy", 6, "▣")
+local destroyStatus = createLabel(destroyPage, "Status: Idle", 1)
 
 local stickyEvent_Ground = ReplicatedStorage:WaitForChild("PlayerEvents"):WaitForChild("StickyPartEvent")
 
@@ -2580,7 +2309,7 @@ end
 local function spawnAndBreakPart(targetPart)
 	if not targetPart or targetPart:IsA("Terrain") then return end
 	task.spawn(function()
-		local plr = LocalPlayer
+		local plr = player
 		local canSpawn = plr:WaitForChild("CanSpawnToy")
 		local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
 		if not hrp then return end
@@ -2603,7 +2332,7 @@ local function spawnAndBreakPart(targetPart)
 		end
 
 		local boolik, house = CheckForHomeG()
-		local inv = workspace:FindFirstChild(plr.Name.."SpawnedInToys")
+		local inv = workspace:FindFirstChild(plr.Name .. "SpawnedInToys")
 		local targetContainer = (boolik and house) or inv
 
 		local preExisting = {}
@@ -2615,7 +2344,7 @@ local function spawnAndBreakPart(targetPart)
 
 		if canSpawn.Value and SpawnToyRemote_Ground then
 			pcall(function()
-				SpawnToyRemote_Ground:InvokeServer("NinjaShuriken", hrp.CFrame * CFrame.new(0, 2, 8), Vector3.new(0,0,0))
+				SpawnToyRemote_Ground:InvokeServer("NinjaShuriken", hrp.CFrame * CFrame.new(0, 2, 8), Vector3.new(0, 0, 0))
 			end)
 
 			local newShuriken = nil
@@ -2624,8 +2353,7 @@ local function spawnAndBreakPart(targetPart)
 				while tick() - searchStart < 2 do
 					for _, child in pairs(targetContainer:GetChildren()) do
 						if child.Name == "NinjaShuriken" and not table.find(preExisting, child) then
-							newShuriken = child
-							break
+							newShuriken = child; break
 						end
 					end
 					if newShuriken then
@@ -2645,8 +2373,7 @@ local function spawnAndBreakPart(targetPart)
 				table.insert(groundSpawnedShurikens, newShuriken)
 				pcall(function()
 					stickyEvent_Ground:FireServer(
-						newShuriken.StickyPart,
-						targetPart,
+						newShuriken.StickyPart, targetPart,
 						CFrame.new(9.99999996e+11, 9.99999996e+11, 9.99999996e+11, 1, 0, 0, 0, 1, 0, 0, 0, 1)
 					)
 				end)
@@ -2656,14 +2383,15 @@ local function spawnAndBreakPart(targetPart)
 end
 
 local autoGroundBtn
-autoGroundBtn = createButton(destroyTab.page, "地面破壊: 足元の地面判定を消す (OFF)", 2, function()
+autoGroundBtn = createButton(destroyPage, "地面破壊: 足元の地面判定を消す (OFF)", 2, function()
 	AutoGroundBreakEnabled = not AutoGroundBreakEnabled
+	setBtnVisual(autoGroundBtn, AutoGroundBreakEnabled)
 	if AutoGroundBreakEnabled then
 		autoGroundBtn.Text = "地面破壊: 足元の地面判定を消す (ON)"
 		destroyStatus.Text = "Auto Ground Break: ON"
 		task.spawn(function()
 			while AutoGroundBreakEnabled do
-				local character = LocalPlayer.Character
+				local character = player.Character
 				local hrp = character and character:FindFirstChild("HumanoidRootPart")
 				if hrp then
 					local rayParams = RaycastParams.new()
@@ -2687,15 +2415,15 @@ end)
 
 local clickGroundBtn
 local clickConnection_Ground = nil
-clickGroundBtn = createButton(destroyTab.page, "地面破壊: クリックしたパーツを消す (OFF)", 3, function()
+clickGroundBtn = createButton(destroyPage, "地面破壊: クリックしたパーツを消す (OFF)", 3, function()
 	if clickConnection_Ground then
-		clickConnection_Ground:Disconnect()
-		clickConnection_Ground = nil
+		clickConnection_Ground:Disconnect(); clickConnection_Ground = nil
 		clickGroundBtn.Text = "地面破壊: クリックしたパーツを消す (OFF)"
+		setBtnVisual(clickGroundBtn, false)
 		destroyStatus.Text = "Click Ground Break: OFF"
 		cleanupGroundShurikens()
 	else
-		local mouse = LocalPlayer:GetMouse()
+		local mouse = player:GetMouse()
 		clickConnection_Ground = mouse.Button1Down:Connect(function()
 			local targetPart = mouse.Target
 			if targetPart and targetPart:IsA("BasePart") and not targetPart:IsA("Terrain") then
@@ -2703,81 +2431,46 @@ clickGroundBtn = createButton(destroyTab.page, "地面破壊: クリックした
 			end
 		end)
 		clickGroundBtn.Text = "地面破壊: クリックしたパーツを消す (ON)"
+		setBtnVisual(clickGroundBtn, true)
 		destroyStatus.Text = "Click Ground Break: ON"
 	end
 end)
 
----------------------------------------------------------
--- タブ初期化
----------------------------------------------------------
-local function setActiveTab(tab)
-	for _, t in ipairs(tabs) do
-		t.page.Visible = false
-		t.stroke.Transparency = 0.5
-		t.button.BackgroundTransparency = BG_TRANSPARENCY
+----------------------------------------------------------------
+-- 虹色枠アニメーション
+----------------------------------------------------------------
+local hue = 0
+RunService.RenderStepped:Connect(function(dt)
+	hue = (hue + dt * 0.35) % 1
+	local color = Color3.fromHSV(hue, 1, 1)
+	mainStroke.Color = color
+	miniStroke.Color = color
+	homeBtnStroke.Color = color
+	homeIcon.Rotation = (homeIcon.Rotation + dt * 36) % 360
+end)
+
+----------------------------------------------------------------
+-- FPS & 更新ループ
+----------------------------------------------------------------
+local startT = os.clock()
+local fps = 60
+local frames = 0
+local lastFpsT = os.clock()
+
+RunService.RenderStepped:Connect(function()
+	frames += 1
+	local now = os.clock()
+	if now - lastFpsT >= 1 then
+		fps = frames; frames = 0; lastFpsT = now
+		miniFps.Text = tostring(fps)
 	end
-	tab.page.Visible = true
-	tab.stroke.Transparency = 0
-	tab.button.BackgroundTransparency = 0
-	activeTab = tab
-end
-
-setActiveTab(speedTab)
-
----------------------------------------------------------
--- 折りたたみ
----------------------------------------------------------
-local isCollapsed = false
-
-local function setCollapsed(state)
-	isCollapsed = state
-	if isCollapsed then
-		titleLabel.Visible = false
-		profileFrame.Visible = false
-		tabBar.Visible = false
-		contentFrame.Visible = false
-		headerFrame.Size = UDim2.new(1, 0, 1, 0)
-		mainFrame.Size = UDim2.new(0, 70, 0, 35)
-		collapseBtn.Text = "＋"
-	else
-		titleLabel.Visible = true
-		profileFrame.Visible = true
-		tabBar.Visible = true
-		contentFrame.Visible = true
-		headerFrame.Size = UDim2.new(1, 0, 0, 35)
-		mainFrame.Size = UDim2.new(0, 520, 0, 320)
-		collapseBtn.Text = "ー"
-	end
-end
-
-collapseBtn.MouseButton1Click:Connect(function()
-	setCollapsed(not isCollapsed)
 end)
 
-closeBtn.MouseButton1Click:Connect(function()
-	mainFrame.Visible = false
-	openButton.Visible = true
-end)
-
-openButton.MouseButton1Click:Connect(function()
-	mainFrame.Visible = true
-	openButton.Visible = false
-	if isCollapsed then setCollapsed(false) end
-end)
-
----------------------------------------------------------
--- 虹色 ON/OFF
----------------------------------------------------------
-titleLabel.Active = true
-titleLabel.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		isRainbow = not isRainbow
-		if isRainbow then
-			startRainbow()
-		else
-			stopRainbow()
-			applyBorderColor(Color3.fromRGB(212, 148, 54))
-			applyTextColor(TEXT_COLOR)
-		end
+task.spawn(function()
+	while gui.Parent do
+		lblTime.Text = "Local time:  " .. os.date("%H:%M:%S")
+		lblSession.Text = "Session time:  " .. math.floor(os.clock() - startT) .. "s"
+		lblServer.Text = "Server players:  " .. #Players:GetPlayers() .. " / " .. Players.MaxPlayers
+		task.wait(1)
 	end
 end)
