@@ -1,0 +1,170 @@
+-- =====================================================
+-- イモキル (UIなし / 起動時即 Kill All)
+-- ブロブマン不使用・GrabEvents ベース
+-- =====================================================
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local GrabEvents = ReplicatedStorage:WaitForChild("GrabEvents")
+local SetNetworkOwner = GrabEvents:WaitForChild("SetNetworkOwner")
+local CreateGrabLine = GrabEvents:FindFirstChild("CreateGrabLine")
+local DestroyGrabLine = GrabEvents:FindFirstChild("DestroyGrabLine")
+
+-- ホワイトリスト（フレンド除外したい場合は true に変更）
+local globalFriendWhitelist = false
+
+local function isTargetable(player, respectWhitelist)
+    if not player or player == LocalPlayer then return false end
+    if respectWhitelist and globalFriendWhitelist then
+        local isFriend = false
+        pcall(function() isFriend = LocalPlayer:IsFriendsWith(player.UserId) end)
+        if isFriend then return false end
+    end
+    return true
+end
+
+local Imokill = {}
+Imokill.isRunning = true
+Imokill.isKillAura = true
+Imokill.killAuraConnection = nil
+Imokill.allLoopRunning = false
+
+local TP_WAIT = 0.02
+local GRAB_WAIT = 0.01
+local RETRY_WAIT = 0.005
+local MAX_RETRIES = 5
+local AURA_RANGE = 40
+
+local function GrabTarget(targetRoot)
+    if not targetRoot or not targetRoot.Parent then return end
+    pcall(function()
+        for _ = 1, 3 do
+            SetNetworkOwner:FireServer(targetRoot, targetRoot.CFrame)
+            task.wait(GRAB_WAIT)
+        end
+        if CreateGrabLine then
+            CreateGrabLine:FireServer(targetRoot, targetRoot.CFrame)
+        end
+    end)
+end
+
+local function ReleaseTarget(targetRoot)
+    if not targetRoot or not targetRoot.Parent then return end
+    pcall(function()
+        if DestroyGrabLine then
+            DestroyGrabLine:FireServer(targetRoot)
+        end
+    end)
+end
+
+function Imokill.KillPlayer(targetPlayer)
+    if not targetPlayer or not targetPlayer.Character then return false end
+    local char = targetPlayer.Character
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    local targetRoot = char:FindFirstChild("HumanoidRootPart")
+    if not humanoid or not targetRoot then return false end
+
+    GrabTarget(targetRoot)
+
+    for _ = 1, MAX_RETRIES do
+        local success = pcall(function()
+            SetNetworkOwner:FireServer(targetRoot, targetRoot.CFrame)
+            humanoid.BreakJointsOnDeath = false
+            humanoid:ChangeState(Enum.HumanoidStateType.Dead)
+        end)
+        if success and humanoid.Health <= 0 then
+            ReleaseTarget(targetRoot)
+            return true
+        end
+        task.wait(RETRY_WAIT)
+    end
+
+    ReleaseTarget(targetRoot)
+    return false
+end
+
+function Imokill.ProcessAllPlayers()
+    local localChar = LocalPlayer.Character
+    if not localChar or not localChar:FindFirstChild("HumanoidRootPart") then return end
+    local rootPart = localChar.HumanoidRootPart
+
+    local targets = {}
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer
+            and isTargetable(player, true)
+            and player.Character
+            and player.Character:FindFirstChild("HumanoidRootPart")
+        then
+            table.insert(targets, player)
+        end
+    end
+
+    for _, player in ipairs(targets) do
+        if not Imokill.isRunning then break end
+        local targetChar = player.Character
+        if not targetChar then continue end
+        local humanoid = targetChar:FindFirstChildOfClass("Humanoid")
+        if not humanoid or humanoid.Health <= 0 then continue end
+        local targetRoot = targetChar:FindFirstChild("HumanoidRootPart")
+        if not targetRoot then continue end
+
+        rootPart.CFrame = targetRoot.CFrame * CFrame.new(0, 0, 2)
+        task.wait(TP_WAIT)
+        Imokill.KillPlayer(player)
+    end
+end
+
+function Imokill.StartKillAllLoop()
+    if Imokill.allLoopRunning then return end
+    Imokill.allLoopRunning = true
+    task.spawn(function()
+        while Imokill.isRunning do
+            Imokill.ProcessAllPlayers()
+            task.wait(0)
+        end
+        Imokill.allLoopRunning = false
+    end)
+end
+
+function Imokill.SetupKillAura()
+    if Imokill.killAuraConnection then
+        Imokill.killAuraConnection:Disconnect()
+        Imokill.killAuraConnection = nil
+    end
+    Imokill.killAuraConnection = RunService.Heartbeat:Connect(function()
+        if not Imokill.isKillAura then return end
+        local localChar = LocalPlayer.Character
+        if not localChar or not localChar:FindFirstChild("HumanoidRootPart") then return end
+        local localRoot = localChar.HumanoidRootPart
+
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer
+                and isTargetable(player, true)
+                and player.Character
+                and player.Character:FindFirstChild("HumanoidRootPart")
+            then
+                local targetRoot = player.Character.HumanoidRootPart
+                if (localRoot.Position - targetRoot.Position).Magnitude <= AURA_RANGE then
+                    Imokill.KillPlayer(player)
+                end
+            end
+        end
+    end)
+end
+
+-- 起動と同時に開始
+Imokill.SetupKillAura()
+Imokill.StartKillAllLoop()
+
+game:BindToClose(function()
+    Imokill.isRunning = false
+    Imokill.isKillAura = false
+    if Imokill.killAuraConnection then
+        Imokill.killAuraConnection:Disconnect()
+    end
+end)
+
+print("イモキル (No UI / Auto Kill All) started")
